@@ -1710,9 +1710,9 @@
       .join("");
 
     const pickerGroups = [
-      ["GRA", "CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI", "BILEZIK22"],
+      ["GRA", "CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI", "BILEZIK22", "GUMUS"],
       ["USD", "EUR", "GBP", "CHF"],
-      ["BTC", "ETH", "USDT", "GUMUS"],
+      ["BTC", "ETH", "USDT"],
       ["VADELI", "TRY"],
     ];
     $("tx-asset-menu").innerHTML = pickerGroups
