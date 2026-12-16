@@ -22,10 +22,16 @@ const RateEngine = (() => {
     { id: "GBP", name: "İngiliz Sterlini", short: "GBP", unit: "£", category: "Döviz", color: "#7B73C9", ticker: false },
     { id: "CHF", name: "İsviçre Frangı", short: "CHF", unit: "CHF", category: "Döviz", color: "#CF7A5C", ticker: false },
     { id: "GUMUS", name: "Gram Gümüş", short: "Gümüş", unit: "gr", category: "Emtia", color: "#96A3B3", ticker: true },
+    { id: "BTC", name: "Bitcoin (BTC)", short: "BTC", unit: "BTC", category: "Kripto", color: "#F7931A", ticker: false },
+    { id: "ETH", name: "Ethereum (ETH)", short: "ETH", unit: "ETH", category: "Kripto", color: "#627EEA", ticker: false },
+    { id: "USDT", name: "Tether (USDT)", short: "USDT", unit: "USDT", category: "Kripto", color: "#26A17B", ticker: false },
+    { id: "VADELI", name: "Vadeli / PPF", short: "Vadeli", unit: "₺", category: "Faiz / Fon", color: "#2EA6A6", ticker: false },
     { id: "TRY", name: "Türk Lirası", short: "TRY", unit: "₺", category: "Nakit", color: "#6B7686", ticker: false },
   ];
 
   const ASSET_MAP = Object.fromEntries(ASSETS.map((a) => [a.id, a]));
+  const CRYPTO_CACHE_KEY = "birikim_kasasi_crypto_cache_v1";
+  const CRYPTO_CACHE_TTL_MS = 90_000;
 
   // Realistic baseline rates (used only if all live APIs fail and no cache exists)
   const BASELINE_RATES = {
@@ -41,6 +47,10 @@ const RateEngine = (() => {
     CUMHURIYETALTINI: { buying: 40780.0, selling: 41260.0, change: 0.75 },
     BILEZIK22: { buying: 5580.0, selling: 5690.0, change: 1.1 },
     GUMUS: { buying: 70.6, selling: 70.68, change: 2.44 },
+    BTC: { buying: 2190000.0, selling: 2195000.0, change: 0 },
+    ETH: { buying: 67200.0, selling: 67400.0, change: 0 },
+    USDT: { buying: 51.25, selling: 51.3, change: 0 },
+    VADELI: { buying: 1, selling: 1, change: 0 },
     TRY: { buying: 1, selling: 1, change: 0 },
   };
 
@@ -96,6 +106,18 @@ const RateEngine = (() => {
       };
     }
 
+    // Ensure USDT defaults to USD/TRY if crypto provider hasn't populated it yet
+    if ((!rates.USDT || !(rates.USDT.buying > 0)) && rates.USD && rates.USD.buying > 0) {
+      rates.USDT = {
+        buying: Number(rates.USD.buying.toFixed(4)),
+        selling: Number((rates.USD.selling || rates.USD.buying).toFixed(4)),
+        change: rates.USD.change || 0,
+      };
+    }
+
+    if (!rates.BTC || !(rates.BTC.buying > 0)) rates.BTC = { ...BASELINE_RATES.BTC };
+    if (!rates.ETH || !(rates.ETH.buying > 0)) rates.ETH = { ...BASELINE_RATES.ETH };
+    rates.VADELI = { buying: 1, selling: 1, change: 0 };
     rates.TRY = { buying: 1, selling: 1, change: 0 };
     return rates;
   }
@@ -110,6 +132,90 @@ const RateEngine = (() => {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  async function fetchCryptoRates(usdTry) {
+    // Check fresh local cache first to stay well within free CoinGecko limits
+    try {
+      const cachedRaw = localStorage.getItem(CRYPTO_CACHE_KEY);
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached && cached.ts && Date.now() - cached.ts < CRYPTO_CACHE_TTL_MS && cached.rates) {
+          return cached.rates;
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    // Primary: CoinGecko free public API (CORS: *)
+    try {
+      const data = await fetchWithTimeout(
+        "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,tether&vs_currencies=try,usd&include_24hr_change=true",
+        5000
+      );
+      if (data && data.bitcoin && data.bitcoin.try > 0) {
+        const btcTry = Number(data.bitcoin.try);
+        const ethTry = Number(data.ethereum && data.ethereum.try) || BASELINE_RATES.ETH.buying;
+        const usdtTry = Number(data.tether && data.tether.try) || usdTry || BASELINE_RATES.USDT.buying;
+        const out = {
+          BTC: {
+            buying: Number(btcTry.toFixed(2)),
+            selling: Number((btcTry * 1.0015).toFixed(2)),
+            change: Number((data.bitcoin.try_24h_change || 0).toFixed(2)),
+          },
+          ETH: {
+            buying: Number(ethTry.toFixed(2)),
+            selling: Number((ethTry * 1.0015).toFixed(2)),
+            change: Number(((data.ethereum && data.ethereum.try_24h_change) || 0).toFixed(2)),
+          },
+          USDT: {
+            buying: Number(usdtTry.toFixed(4)),
+            selling: Number((usdtTry * 1.001).toFixed(4)),
+            change: Number(((data.tether && data.tether.try_24h_change) || 0).toFixed(2)),
+          },
+        };
+        try {
+          localStorage.setItem(CRYPTO_CACHE_KEY, JSON.stringify({ ts: Date.now(), rates: out }));
+        } catch {
+          // ignore
+        }
+        return out;
+      }
+    } catch {
+      // fall through to Coinbase
+    }
+
+    // Secondary: Coinbase public exchange-rates (CORS: *, no key)
+    try {
+      const [btcRes, ethRes] = await Promise.all([
+        fetchWithTimeout("https://api.coinbase.com/v2/exchange-rates?currency=BTC", 5000),
+        fetchWithTimeout("https://api.coinbase.com/v2/exchange-rates?currency=ETH", 5000),
+      ]);
+      const btcTry = Number(btcRes?.data?.rates?.TRY) || (Number(btcRes?.data?.rates?.USD) * (usdTry || 51.25));
+      const ethTry = Number(ethRes?.data?.rates?.TRY) || (Number(ethRes?.data?.rates?.USD) * (usdTry || 51.25));
+      if (btcTry > 0 && ethTry > 0) {
+        const out = {
+          BTC: { buying: Number(btcTry.toFixed(2)), selling: Number((btcTry * 1.0015).toFixed(2)), change: 0 },
+          ETH: { buying: Number(ethTry.toFixed(2)), selling: Number((ethTry * 1.0015).toFixed(2)), change: 0 },
+          USDT: {
+            buying: Number((usdTry || BASELINE_RATES.USDT.buying).toFixed(4)),
+            selling: Number(((usdTry || BASELINE_RATES.USDT.buying) * 1.001).toFixed(4)),
+            change: 0,
+          },
+        };
+        try {
+          localStorage.setItem(CRYPTO_CACHE_KEY, JSON.stringify({ ts: Date.now(), rates: out }));
+        } catch {
+          // ignore
+        }
+        return out;
+      }
+    } catch {
+      // ignore
+    }
+
+    return null;
   }
 
   function parseTruncgilResponse(data) {
@@ -180,21 +286,23 @@ const RateEngine = (() => {
         const data = await fetchWithTimeout(url, 7000);
         const parsed = parseTruncgilResponse(data);
         if (parsed) {
-          // Enrich Ons Altın with exact live USD spot when endpoint omits numeric ONS price
-          if (parsed.rates.ONS && parsed.rates.ONS.derived) {
-            try {
-              const xauData = await fetchWithTimeout("https://api.gold-api.com/price/XAU", 4000);
-              const xauUsd = xauData && Number(xauData.price);
-              if (xauUsd > 0) {
-                parsed.rates.ONS = {
-                  buying: Number(xauUsd.toFixed(2)),
-                  selling: Number(xauUsd.toFixed(2)),
-                  change: parsed.rates.ONS.change || 0,
-                };
-              }
-            } catch {
-              // keep derived ONS fallback
-            }
+          const usdTry = parsed.rates.USD && parsed.rates.USD.buying;
+          const [xauData, cryptoMap] = await Promise.all([
+            parsed.rates.ONS && parsed.rates.ONS.derived
+              ? fetchWithTimeout("https://api.gold-api.com/price/XAU", 4000).catch(() => null)
+              : Promise.resolve(null),
+            fetchCryptoRates(usdTry).catch(() => null),
+          ]);
+          const xauUsd = xauData && Number(xauData.price);
+          if (xauUsd > 0) {
+            parsed.rates.ONS = {
+              buying: Number(xauUsd.toFixed(2)),
+              selling: Number(xauUsd.toFixed(2)),
+              change: parsed.rates.ONS.change || 0,
+            };
+          }
+          if (cryptoMap) {
+            Object.assign(parsed.rates, cryptoMap);
           }
           return parsed;
         }
@@ -240,6 +348,9 @@ const RateEngine = (() => {
         GRA: makeQuote(graSpot, 0.003),
         GUMUS: makeQuote(gumusSpot, 0.006),
       };
+
+      const cryptoMap = await fetchCryptoRates(usdTry).catch(() => null);
+      if (cryptoMap) Object.assign(rates, cryptoMap);
 
       return {
         rates: fillDerivedGold(rates),
@@ -305,7 +416,7 @@ const RateEngine = (() => {
   }
 
   function getUnitPrice(assetId, ratesMap, mode = "buying", manualOverrides = {}) {
-    if (assetId === "TRY") return 1;
+    if (assetId === "TRY" || assetId === "VADELI") return 1;
     if (manualOverrides && manualOverrides[assetId] > 0) {
       return Number(manualOverrides[assetId]);
     }

@@ -166,7 +166,11 @@ const LedgerIO = (() => {
     { id: "EUR", re: /(?:\beuro\w*|\bavro\w*|\beur\b|€)/i },
     { id: "GBP", re: /(?:ingiliz\s*sterlin\w*|\bsterlin\w*|\bpound\w*|\bgbp\b|£)/i },
     { id: "CHF", re: /(?:isvicre\s*frang\w*|\bfrank\w*|\bfrang\w*|\bchf\b)/i },
-    { id: "TRY", re: /(?:\bnakit\b|\bmevduat\b)/i },
+    { id: "BTC", re: /(?:\bbitcoin\w*|\bbtc\b)/i },
+    { id: "ETH", re: /(?:\bethereum\w*|\bether\b|\beth\b)/i },
+    { id: "USDT", re: /(?:\btether\b|\busdt\b)/i },
+    { id: "VADELI", re: /(?:\bvadeli\w*|\bppf\b|\bmevduat\w*|\bfaiz\w*)/i },
+    { id: "TRY", re: /(?:\bnakit\b)/i },
   ];
 
   function detectAsset(text) {
@@ -377,7 +381,8 @@ const LedgerIO = (() => {
     const clean = String(raw || "").trim().toUpperCase();
     const validIds = [
       "GRA", "CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI",
-      "BILEZIK22", "USD", "EUR", "GBP", "CHF", "GUMUS", "TRY",
+      "BILEZIK22", "USD", "EUR", "GBP", "CHF", "GUMUS",
+      "BTC", "ETH", "USDT", "VADELI", "TRY",
     ];
     if (validIds.includes(clean)) return clean;
     const found = detectAsset(foldTR(raw));

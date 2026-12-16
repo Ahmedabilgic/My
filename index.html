@@ -6,12 +6,18 @@
   <title>My</title>
   <meta name="description" content="My private workspace" />
   <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#0b0d11" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="My" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2312151A'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%23D4AF37' stroke-width='3.5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23D4AF37'/%3E%3Cpath d='M32 14v6M32 44v6M14 32h6M44 32h6' stroke='%23D4AF37' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script>try{var t=localStorage.getItem("birikim_kasasi_theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-  <link rel="stylesheet" href="./style.css?v=20261216m" />
+  <link rel="stylesheet" href="./style.css?v=20261216n" />
 </head>
 <body>
 
@@ -223,6 +229,7 @@
         <div class="nav-tabs-inner">
           <button type="button" class="nav-tab active" data-tab="overview">Genel Bakış</button>
           <button type="button" class="nav-tab" data-tab="transactions">İşlem Defteri <span id="tx-count-badge" class="tab-badge">0</span></button>
+          <button type="button" class="nav-tab" data-tab="analytics">Analiz & Dağılım</button>
           <button type="button" class="nav-tab" data-tab="markets">Canlı Kurlar & Hesaplayıcı</button>
           <button type="button" class="nav-tab" data-tab="settings">Güvenlik & Yedekleme</button>
         </div>
@@ -348,14 +355,23 @@
           </div>
 
           <div class="surface section-card">
-            <div class="section-header" style="margin-bottom:12px;">
+            <div class="section-header" style="margin-bottom:10px;">
               <div>
                 <h2>Birikim Gelişimi</h2>
                 <p class="section-desc" id="growth-chart-meta">Zaman içi toplam maliyet ve kasa değeri seyri</p>
               </div>
-              <div class="chart-legend-inline">
-                <span><i class="legend-dot" id="growth-legend-dot" style="background:var(--gold)"></i>Değer</span>
-                <span><i class="legend-dot dot-muted"></i>Maliyet</span>
+              <div class="chart-header-right">
+                <div class="chart-range-pills" id="growth-chart-ranges" role="group" aria-label="Zaman aralığı">
+                  <button type="button" class="range-btn" data-chart-range="1M">1A</button>
+                  <button type="button" class="range-btn" data-chart-range="3M">3A</button>
+                  <button type="button" class="range-btn" data-chart-range="6M">6A</button>
+                  <button type="button" class="range-btn" data-chart-range="1Y">1Y</button>
+                  <button type="button" class="range-btn active" data-chart-range="ALL">Tümü</button>
+                </div>
+                <div class="chart-legend-inline">
+                  <span><i class="legend-dot" id="growth-legend-dot" style="background:var(--gold)"></i>Değer</span>
+                  <span><i class="legend-dot dot-muted"></i>Maliyet</span>
+                </div>
               </div>
             </div>
             <div id="growth-chart-filters" class="chart-filter-pills" role="tablist" aria-label="Grafik varlık filtresi"></div>
@@ -417,7 +433,55 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 3: MARKETS & CALCULATOR ==================== -->
+      <!-- ==================== TAB 3: ANALYTICS & LOCATIONS ==================== -->
+      <section id="tab-analytics" class="tab-panel">
+        <!-- Monthly Savings Pace -->
+        <div class="surface section-card">
+          <div class="section-header">
+            <div>
+              <h2>Aylık Birikim Temposu</h2>
+              <p class="section-desc">Ay bazında net birikim eklemeleriniz ve performans özeti</p>
+            </div>
+            <div class="segmented" id="monthly-mode-switch" role="group" aria-label="Aylık grafik birimi">
+              <button type="button" class="seg-btn active" data-monthly-mode="TRY">₺ Tutar</button>
+              <button type="button" class="seg-btn" data-monthly-mode="GRA">gr Altın</button>
+            </div>
+          </div>
+
+          <div class="analytics-kpi-grid">
+            <div class="analytics-kpi">
+              <span class="metric-label">Bu Ay Eklenen</span>
+              <div class="analytics-kpi-val mono masked-num" id="monthly-kpi-current">0,00 ₺</div>
+              <span class="metric-sub" id="monthly-kpi-current-sub">0 işlem</span>
+            </div>
+            <div class="analytics-kpi">
+              <span class="metric-label">Aylık Ortalama</span>
+              <div class="analytics-kpi-val mono masked-num" id="monthly-kpi-avg">0,00 ₺</div>
+              <span class="metric-sub" id="monthly-kpi-months">0 aktif ay</span>
+            </div>
+            <div class="analytics-kpi">
+              <span class="metric-label">En Yüksek Ay</span>
+              <div class="analytics-kpi-val mono masked-num" id="monthly-kpi-best">0,00 ₺</div>
+              <span class="metric-sub" id="monthly-kpi-best-label">—</span>
+            </div>
+          </div>
+
+          <div id="monthly-chart" class="monthly-chart-box"></div>
+        </div>
+
+        <!-- Where Are My Assets? (Location Distribution) -->
+        <div class="surface section-card">
+          <div class="section-header">
+            <div>
+              <h2>Varlıklarım Nerede?</h2>
+              <p class="section-desc">İşlemlerde belirttiğiniz kasa / banka / kurum bilgisine göre güncel dağılım</p>
+            </div>
+          </div>
+          <div id="locations-grid" class="locations-grid"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: MARKETS & CALCULATOR ==================== -->
       <section id="tab-markets" class="tab-panel">
         <div class="markets-grid">
           <div class="surface section-card">
@@ -479,6 +543,81 @@
                 <div id="conv-output" class="conv-output mono">0,00</div>
                 <div id="conv-unit-rate" class="conv-unit-rate mono">1 birim = —</div>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- What-If Simulators -->
+        <div class="simulators-grid">
+          <!-- Average Cost Simulator -->
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>"Alırsam Ortalamam Ne Olur?"</h2>
+                <p class="section-desc">Planladığınız yeni alımın mevcut ortalama maliyetinize etkisini görün</p>
+              </div>
+            </div>
+
+            <div class="sim-form">
+              <div class="field">
+                <label for="sim-avg-asset">Varlık Seçin</label>
+                <select id="sim-avg-asset"></select>
+              </div>
+
+              <div class="sim-current-strip mono masked-num" id="sim-avg-current">
+                Mevcut: 0 • Ort. Maliyet: 0,00 ₺
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="sim-avg-qty">Alınacak Miktar <span id="sim-avg-unit" class="muted-inline"></span></label>
+                  <input id="sim-avg-qty" type="number" step="any" min="0" placeholder="Örn: 10" />
+                </div>
+                <div class="field">
+                  <label for="sim-avg-price">
+                    <span>Alış Fiyatı (₺)</span>
+                    <button type="button" id="sim-avg-live-btn" class="link-btn-xs">Canlı Kur</button>
+                  </label>
+                  <input id="sim-avg-price" type="number" step="any" min="0" placeholder="0,00" />
+                </div>
+              </div>
+
+              <div class="sim-result-grid">
+                <div class="sim-result-box">
+                  <span class="eyebrow">YENİ ORTALAMA MALİYET</span>
+                  <div class="sim-result-val mono masked-num" id="sim-avg-new">—</div>
+                  <span class="metric-sub mono" id="sim-avg-delta">—</span>
+                </div>
+                <div class="sim-result-box">
+                  <span class="eyebrow">GEREKLİ TUTAR / TOPLAM</span>
+                  <div class="sim-result-val mono masked-num" id="sim-avg-needed">0,00 ₺</div>
+                  <span class="metric-sub mono masked-num" id="sim-avg-total-qty">Yeni toplam: —</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Target Price Scenario Simulator -->
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>Hedef Kur Senaryosu</h2>
+                <p class="section-desc">Kurlar hedefinize ulaşırsa toplam portföyünüz ne kadar olur?</p>
+              </div>
+              <div class="section-actions" id="sim-scenario-presets">
+                <button type="button" class="btn btn-ghost btn-xs" data-scenario-pct="10">+%10</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-scenario-pct="25">+%25</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-scenario-pct="50">+%50</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-scenario-pct="0">Sıfırla</button>
+              </div>
+            </div>
+
+            <div id="sim-scenario-rows" class="scenario-rows"></div>
+
+            <div class="converter-result" style="margin-top:14px;">
+              <span class="eyebrow">SENARYO PORTFÖY DEĞERİ</span>
+              <div id="sim-scenario-total" class="conv-output mono masked-num">0,00 ₺</div>
+              <div id="sim-scenario-diff" class="conv-unit-rate mono masked-num">Mevcut değere göre fark: 0,00 ₺ (%0,00)</div>
             </div>
           </div>
         </div>
@@ -806,10 +945,10 @@
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
 
-  <script src="./crypto.js?v=20261216m"></script>
-  <script src="./cloud.js?v=20261216m"></script>
-  <script src="./rates.js?v=20261216m"></script>
-  <script src="./importer.js?v=20261216m"></script>
-  <script src="./app.js?v=20261216m"></script>
+  <script src="./crypto.js?v=20261216n"></script>
+  <script src="./cloud.js?v=20261216n"></script>
+  <script src="./rates.js?v=20261216n"></script>
+  <script src="./importer.js?v=20261216n"></script>
+  <script src="./app.js?v=20261216n"></script>
 </body>
 </html>

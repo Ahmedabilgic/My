@@ -33,6 +33,9 @@
   let showZeroHoldings = false;
   let activeTxType = "buy";
   let activeChartFilter = "ALL";
+  let activeChartRange = "ALL";
+  let activeMonthlyMode = "TRY";
+  let scenarioOverrides = {};
   let rateTimer = null;
   let autoLockTimer = null;
 
@@ -63,11 +66,22 @@
   function fmtQty(val, assetId) {
     const n = Number(val) || 0;
     const isWholeCoin = ["CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI"].includes(assetId);
-    const decimals = isWholeCoin && Number.isInteger(n) ? 0 : Math.abs(n) < 1 ? 4 : 2;
+    const isCrypto = assetId === "BTC" || assetId === "ETH";
+    const decimals = isWholeCoin && Number.isInteger(n) ? 0 : Math.abs(n) < 1 ? (isCrypto ? 4 : 4) : 2;
     return n.toLocaleString("tr-TR", {
       minimumFractionDigits: decimals,
-      maximumFractionDigits: 4,
+      maximumFractionDigits: isCrypto ? 6 : 4,
     });
+  }
+
+  const TR_MONTHS_SHORT = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+
+  function fmtShortDateTR(iso) {
+    if (!iso || iso.length < 10) return iso || "";
+    const [y, m, d] = iso.split("-");
+    const mi = Number(m) - 1;
+    if (mi < 0 || mi > 11) return iso;
+    return `${Number(d)} ${TR_MONTHS_SHORT[mi]} ${y}`;
   }
 
   function fmtTRY(val) {
@@ -507,6 +521,7 @@
     sessionUser = null;
     sessionPassword = null;
     vault = null;
+    scenarioOverrides = {};
     if (rateTimer) clearInterval(rateTimer);
     if (autoLockTimer) clearTimeout(autoLockTimer);
 
@@ -598,8 +613,10 @@
     renderDonutChart(portfolio);
     renderGrowthChart(portfolio);
     renderTransactionsTable();
+    renderAnalytics(portfolio);
     renderMarketsTable();
     updateConverter();
+    renderSimulators(portfolio);
     $("tx-count-badge").textContent = String((vault.transactions || []).length);
   }
 
@@ -923,6 +940,10 @@
       { id: "GBP", label: "Sterlin" },
       { id: "CHF", label: "Frank" },
       { id: "GUMUS", label: "Gümüş" },
+      { id: "BTC", label: "Bitcoin" },
+      { id: "ETH", label: "Ethereum" },
+      { id: "USDT", label: "USDT" },
+      { id: "VADELI", label: "Vadeli" },
       { id: "TRY", label: "TL Nakit" },
     ];
     for (const o of otherOrder) {
@@ -937,6 +958,25 @@
       }
     }
     return defs;
+  }
+
+  function filterPointsByRange(allPoints, range) {
+    if (range === "ALL" || allPoints.length <= 1) return allPoints;
+    const daysMap = { "1M": 30, "3M": 90, "6M": 180, "1Y": 365 };
+    const days = daysMap[range];
+    if (!days) return allPoints;
+
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - days);
+    const cutoffISO = cutoff.toISOString().slice(0, 10);
+
+    const inWindow = allPoints.filter((pt) => pt.date >= cutoffISO);
+    const before = allPoints.filter((pt) => pt.date < cutoffISO);
+    if (inWindow.length === 0) return allPoints.slice(-2);
+    if (before.length > 0 && inWindow[0].date > cutoffISO) {
+      return [{ ...before[before.length - 1], date: cutoffISO }, ...inWindow];
+    }
+    return inWindow;
   }
 
   function renderGrowthChart(p) {
@@ -974,6 +1014,11 @@
       `
       )
       .join("");
+
+    // Sync active range pill UI
+    document.querySelectorAll("[data-chart-range]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.chartRange === activeChartRange);
+    });
 
     if (dotEl) dotEl.style.background = currentDef.color;
 
@@ -1038,7 +1083,8 @@
       });
     }
 
-    const points = [...pointsMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+    const sortedAll = [...pointsMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+    const points = filterPointsByRange(sortedAll, activeChartRange);
 
     if (points.length === 0) {
       box.innerHTML = `<div class="muted-copy" style="padding:48px 0;text-align:center;">İşlem eklendikçe birikim gelişim eğrisi burada görünecek.</div>`;
@@ -1081,7 +1127,7 @@
     const gradId = `chartGrad_${activeChartFilter}`;
 
     box.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" width="100%" height="210" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(currentDef.label)} Birikim Gelişim Grafiği">
+      <svg class="growth-svg" viewBox="0 0 ${W} ${H}" width="100%" height="210" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(currentDef.label)} Birikim Gelişim Grafiği">
         <defs>
           <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${strokeCol}" stop-opacity="0.26" />
@@ -1096,11 +1142,76 @@
         <path d="${areaPath}" fill="url(#${gradId})" />
         <path d="${costPath}" fill="none" stroke="var(--text-muted)" stroke-width="1.8" stroke-dasharray="5 4" />
         <path d="${valPath}" fill="none" stroke="${strokeCol}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" />
-        <circle cx="${xFor(points.length - 1).toFixed(1)}" cy="${yFor(lastPt.valueTRY).toFixed(1)}" r="4.5" fill="${strokeCol}" />
+        <line id="growth-crosshair" x1="0" y1="${padT}" x2="0" y2="${padT + innerH}" stroke="var(--text-muted)" stroke-dasharray="3 3" stroke-width="1.2" opacity="0" />
+        <circle id="growth-hover-cost" cx="0" cy="0" r="3.5" fill="var(--text-muted)" opacity="0" />
+        <circle id="growth-hover-dot" cx="${xFor(points.length - 1).toFixed(1)}" cy="${yFor(lastPt.valueTRY).toFixed(1)}" r="4.5" fill="${strokeCol}" stroke="var(--bg-elevated)" stroke-width="1.5" />
         <text x="${padL}" y="${H - 5}" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(firstDate)}</text>
         <text x="${W - padR}" y="${H - 5}" text-anchor="end" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(lastDate)}</text>
       </svg>
+      <div id="growth-tooltip" class="chart-tooltip hidden"></div>
     `;
+
+    // Interactive pointer hover / touch scrub tooltip
+    const svg = box.querySelector(".growth-svg");
+    const tooltip = box.querySelector("#growth-tooltip");
+    const crosshair = box.querySelector("#growth-crosshair");
+    const hoverDot = box.querySelector("#growth-hover-dot");
+    const hoverCost = box.querySelector("#growth-hover-cost");
+
+    const showPointAtClientX = (clientX) => {
+      const rect = svg.getBoundingClientRect();
+      if (!rect.width) return;
+      const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const idx = Math.round(rel * (points.length - 1));
+      const pt = points[idx];
+      if (!pt) return;
+
+      const cx = xFor(idx);
+      const cyVal = yFor(pt.valueTRY);
+      const cyCost = yFor(pt.costTRY);
+
+      crosshair.setAttribute("x1", cx.toFixed(1));
+      crosshair.setAttribute("x2", cx.toFixed(1));
+      crosshair.setAttribute("opacity", "0.75");
+
+      hoverDot.setAttribute("cx", cx.toFixed(1));
+      hoverDot.setAttribute("cy", cyVal.toFixed(1));
+      hoverDot.setAttribute("r", "5.5");
+
+      hoverCost.setAttribute("cx", cx.toFixed(1));
+      hoverCost.setAttribute("cy", cyCost.toFixed(1));
+      hoverCost.setAttribute("opacity", "0.9");
+
+      const pl = (pt.valueTRY || 0) - (pt.costTRY || 0);
+      const pct = pt.costTRY > 0 ? (pl / pt.costTRY) * 100 : 0;
+      const plCls = pl > 0 ? "val-pos" : pl < 0 ? "val-neg" : "";
+
+      tooltip.innerHTML = `
+        <div class="chart-tooltip-date">${escapeHtml(fmtShortDateTR(pt.date))}</div>
+        <div class="chart-tooltip-row"><span>Değer</span><strong class="masked-num">${escapeHtml(fmtDisplayCurrency(pt.valueTRY))}</strong></div>
+        <div class="chart-tooltip-row"><span>Maliyet</span><strong class="masked-num">${escapeHtml(fmtDisplayCurrency(pt.costTRY))}</strong></div>
+        <div class="chart-tooltip-row"><span>Kâr / Zarar</span><strong class="masked-num ${plCls}">${escapeHtml(fmtDisplayCurrency(pl, true))} (${escapeHtml(fmtPct(pct))})</strong></div>
+      `;
+      tooltip.classList.remove("hidden");
+
+      const tipW = tooltip.offsetWidth || 180;
+      const px = rel * rect.width;
+      const leftPx = px + 14 + tipW > rect.width ? Math.max(4, px - tipW - 14) : px + 14;
+      tooltip.style.left = `${leftPx.toFixed(0)}px`;
+    };
+
+    const resetHover = () => {
+      crosshair.setAttribute("opacity", "0");
+      hoverCost.setAttribute("opacity", "0");
+      hoverDot.setAttribute("cx", xFor(points.length - 1).toFixed(1));
+      hoverDot.setAttribute("cy", yFor(lastPt.valueTRY).toFixed(1));
+      hoverDot.setAttribute("r", "4.5");
+      tooltip.classList.add("hidden");
+    };
+
+    svg.addEventListener("pointermove", (e) => showPointAtClientX(e.clientX));
+    svg.addEventListener("pointerdown", (e) => showPointAtClientX(e.clientX));
+    svg.addEventListener("pointerleave", resetHover);
   }
 
   // =========================================================================
@@ -1165,12 +1276,373 @@
       .join("");
   }
 
+  // =========================================================================
+  // Rendering: Analytics (Monthly Savings Pace & Where Are My Assets?)
+  // =========================================================================
+
+  function renderAnalytics(portfolio) {
+    renderMonthlyPace();
+    renderLocations(portfolio);
+  }
+
+  function renderMonthlyPace() {
+    const chartBox = $("monthly-chart");
+    const txs = [...(vault.transactions || [])];
+
+    // Sync toggle button UI
+    document.querySelectorAll("[data-monthly-mode]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.monthlyMode === activeMonthlyMode);
+    });
+
+    const graRate = getPrice("GRA") || RateEngine.BASELINE_RATES.GRA.buying || 1;
+    const buckets = new Map();
+
+    for (const tx of txs) {
+      if (!tx.date || tx.date.length < 7) continue;
+      const ym = tx.date.slice(0, 7); // YYYY-MM
+      if (!buckets.has(ym)) {
+        buckets.set(ym, { ym, netTRY: 0, netGRA: 0, count: 0 });
+      }
+      const b = buckets.get(ym);
+      const sign = tx.type === "sell" ? -1 : 1;
+      const qty = Number(tx.qty) || 0;
+      const price = Number(tx.unitPrice) || 0;
+      const tryVal = qty * price;
+      b.netTRY += sign * tryVal;
+      if (tx.asset === "GRA") {
+        b.netGRA += sign * qty;
+      } else {
+        b.netGRA += sign * (tryVal / graRate);
+      }
+      b.count += 1;
+    }
+
+    const fmtVal = (v) =>
+      activeMonthlyMode === "GRA" ? `${fmtNum(v, 2)} gr` : fmtTRY(v);
+    const fmtCompact = (v) => {
+      if (activeMonthlyMode === "GRA") return `${fmtNum(v, 1)}gr`;
+      return fmtCompactTRY(v);
+    };
+
+    const currentYM = todayISO().slice(0, 7);
+    const curBucket = buckets.get(currentYM) || { netTRY: 0, netGRA: 0, count: 0 };
+    const curVal = activeMonthlyMode === "GRA" ? curBucket.netGRA : curBucket.netTRY;
+
+    const sortedAll = [...buckets.values()].sort((a, b) => a.ym.localeCompare(b.ym));
+    const vals = sortedAll.map((b) => (activeMonthlyMode === "GRA" ? b.netGRA : b.netTRY));
+    const positiveVals = vals.filter((v) => v > 0);
+    const avgVal = positiveVals.length > 0 ? positiveVals.reduce((s, v) => s + v, 0) / positiveVals.length : 0;
+
+    let bestBucket = null;
+    let bestVal = -Infinity;
+    for (const b of sortedAll) {
+      const v = activeMonthlyMode === "GRA" ? b.netGRA : b.netTRY;
+      if (v > bestVal) {
+        bestVal = v;
+        bestBucket = b;
+      }
+    }
+
+    const fmtYM = (ym) => {
+      const [y, m] = ym.split("-");
+      const mi = Number(m) - 1;
+      return `${TR_MONTHS_SHORT[mi] || m} ${y}`;
+    };
+
+    $("monthly-kpi-current").textContent = fmtVal(curVal);
+    $("monthly-kpi-current-sub").textContent = `${curBucket.count} işlem (${fmtYM(currentYM)})`;
+    $("monthly-kpi-avg").textContent = fmtVal(avgVal);
+    $("monthly-kpi-months").textContent = `${sortedAll.length} aktif ay`;
+    $("monthly-kpi-best").textContent = bestBucket ? fmtVal(bestVal) : fmtVal(0);
+    $("monthly-kpi-best-label").textContent = bestBucket ? `${fmtYM(bestBucket.ym)} (${bestBucket.count} işlem)` : "—";
+
+    if (sortedAll.length === 0) {
+      chartBox.innerHTML = `<div class="muted-copy" style="padding:44px 0;text-align:center;">İşlem eklendikçe aylık birikim temponuz burada sütun grafiği olarak görünecek.</div>`;
+      return;
+    }
+
+    const shown = sortedAll.slice(-12);
+    const W = 720;
+    const H = 220;
+    const padL = 16;
+    const padR = 16;
+    const padT = 26;
+    const padB = 34;
+    const innerW = W - padL - padR;
+    const innerH = H - padT - padB;
+
+    const maxV = Math.max(1, ...shown.map((b) => Math.max(0, activeMonthlyMode === "GRA" ? b.netGRA : b.netTRY))) * 1.15;
+    const slotW = innerW / shown.length;
+    const barW = Math.min(44, Math.max(18, slotW * 0.58));
+
+    const barsHtml = shown
+      .map((b, i) => {
+        const rawV = activeMonthlyMode === "GRA" ? b.netGRA : b.netTRY;
+        const clamped = Math.max(0, rawV);
+        const h = Math.max(clamped > 0 ? 4 : 0, (clamped / maxV) * innerH);
+        const x = padL + i * slotW + (slotW - barW) / 2;
+        const y = padT + innerH - h;
+        const cx = padL + i * slotW + slotW / 2;
+        const [yr, mo] = b.ym.split("-");
+        const shortLbl = `${TR_MONTHS_SHORT[Number(mo) - 1] || mo} '${yr.slice(2)}`;
+        const isCurrent = b.ym === currentYM;
+        const fill = rawV < 0 ? "var(--negative)" : isCurrent ? "var(--gold)" : "url(#monthlyBarGrad)";
+        return `
+          <g class="monthly-bar-group">
+            <title>${escapeHtml(fmtYM(b.ym))}: ${escapeHtml(fmtVal(rawV))} (${b.count} işlem)</title>
+            <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="5" fill="${fill}" opacity="${isCurrent ? "1" : "0.88"}" />
+            <text x="${cx.toFixed(1)}" y="${Math.max(13, y - 6).toFixed(1)}" text-anchor="middle" fill="var(--text-secondary)" font-size="10" font-family="var(--font-mono)">${escapeHtml(fmtCompact(rawV))}</text>
+            <text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" fill="${isCurrent ? "var(--gold)" : "var(--text-muted)"}" font-size="10.5" font-weight="${isCurrent ? "600" : "400"}" font-family="var(--font-mono)">${escapeHtml(shortLbl)}</text>
+          </g>
+        `;
+      })
+      .join("");
+
+    chartBox.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="220" role="img" aria-label="Aylık Birikim Temposu Grafiği">
+        <defs>
+          <linearGradient id="monthlyBarGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#E0B83C" stop-opacity="0.95" />
+            <stop offset="100%" stop-color="#B88E24" stop-opacity="0.55" />
+          </linearGradient>
+        </defs>
+        <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="var(--border)" stroke-width="1" />
+        <line x1="${padL}" y1="${padT + innerH * 0.5}" x2="${W - padR}" y2="${padT + innerH * 0.5}" stroke="var(--border)" stroke-dasharray="3 4" stroke-width="1" />
+        ${barsHtml}
+      </svg>
+    `;
+  }
+
+  function renderLocations(portfolio) {
+    const grid = $("locations-grid");
+    const txs = [...(vault.transactions || [])].sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    const locMap = new Map();
+    for (const tx of txs) {
+      const locName = (tx.location || "").trim() || "Belirtilmemiş";
+      const key = locName.toLocaleLowerCase("tr-TR");
+      if (!locMap.has(key)) {
+        locMap.set(key, { name: locName, assets: {} });
+      }
+      const entry = locMap.get(key);
+      const q = Number(tx.qty) || 0;
+      if (!entry.assets[tx.asset]) entry.assets[tx.asset] = 0;
+      if (tx.type === "buy") {
+        entry.assets[tx.asset] += q;
+      } else {
+        entry.assets[tx.asset] = Math.max(0, entry.assets[tx.asset] - q);
+      }
+    }
+
+    const cards = [];
+    let grandTotal = 0;
+
+    for (const entry of locMap.values()) {
+      const assetItems = [];
+      let locTotal = 0;
+      for (const [assetId, qty] of Object.entries(entry.assets)) {
+        if (qty <= 1e-8) continue;
+        const asset = RateEngine.ASSET_MAP[assetId];
+        if (!asset) continue;
+        const val = qty * getPrice(assetId);
+        locTotal += val;
+        assetItems.push({ asset, qty, val });
+      }
+      if (locTotal <= 0) continue;
+      assetItems.sort((a, b) => b.val - a.val);
+      grandTotal += locTotal;
+      cards.push({ name: entry.name, total: locTotal, assets: assetItems });
+    }
+
+    cards.sort((a, b) => b.total - a.total);
+
+    if (cards.length === 0) {
+      grid.innerHTML = `<div class="muted-copy" style="padding:24px 0;">Henüz aktif varlık bulunmuyor. İşlem eklerken "Yer / Hesap" alanına banka veya kasa bilgisi yazarsanız burada dağılım otomatik oluşur.</div>`;
+      return;
+    }
+
+    grid.innerHTML = cards
+      .map((c) => {
+        const pct = grandTotal > 0 ? (c.total / grandTotal) * 100 : 0;
+        const chips = c.assets
+          .map(
+            (it) => `
+            <span class="location-asset-chip masked-num">
+              <span class="asset-dot" style="background:${it.asset.color};width:7px;height:7px;"></span>
+              <span>${escapeHtml(it.asset.short)}: <strong>${fmtQty(it.qty, it.asset.id)} ${escapeHtml(it.asset.unit)}</strong></span>
+            </span>
+          `
+          )
+          .join("");
+        return `
+          <div class="location-card">
+            <div class="location-card-head">
+              <span class="location-name">${escapeHtml(c.name)}</span>
+              <span class="location-pct">%${fmtNum(pct, 1)}</span>
+            </div>
+            <div class="location-val masked-num">${fmtDisplayCurrency(c.total)}</div>
+            <div class="location-bar-track"><div class="location-bar-fill" style="width:${Math.min(100, pct).toFixed(1)}%"></div></div>
+            <div class="location-assets">${chips}</div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  // =========================================================================
+  // Rendering: What-If Simulators (Average Cost & Target Price Scenario)
+  // =========================================================================
+
+  function renderSimulators(portfolio) {
+    const sel = $("sim-avg-asset");
+    if (sel && !sel.dataset.userPicked && portfolio && portfolio.rows.length > 0) {
+      const topHeld = portfolio.rows.find((r) => r.qty > 1e-8 && r.asset.id !== "TRY" && r.asset.id !== "VADELI");
+      if (topHeld) {
+        sel.value = topHeld.asset.id;
+      }
+    }
+    updateAvgCostSimulator(portfolio);
+    renderScenarioRows(portfolio);
+  }
+
+  function updateAvgCostSimulator(portfolio = null) {
+    if (!vault) return;
+    const p = portfolio || computePortfolio();
+    const assetId = $("sim-avg-asset").value || "GRA";
+    const asset = RateEngine.ASSET_MAP[assetId] || RateEngine.ASSETS[0];
+    const row = p.rows.find((r) => r.asset.id === assetId);
+
+    const curQty = row ? row.qty : 0;
+    const curCost = row ? row.costBasis : 0;
+    const curAvg = row ? row.avgCost : 0;
+    const live = getPrice(assetId);
+
+    $("sim-avg-unit").textContent = `(${asset.unit})`;
+    $("sim-avg-current").textContent =
+      curQty > 0
+        ? `Mevcut: ${fmtQty(curQty, assetId)} ${asset.unit} • Ort. Maliyet: ${fmtTRY(curAvg)} • Güncel: ${fmtTRY(live)}`
+        : `Portföyünüzde henüz ${asset.name} yok • Güncel Kur: ${fmtTRY(live)}`;
+
+    const priceInput = $("sim-avg-price");
+    if (!priceInput.value && live > 0) {
+      priceInput.placeholder = live.toFixed(2);
+    }
+
+    const addQty = Number($("sim-avg-qty").value) || 0;
+    const addPrice = Number(priceInput.value) || (addQty > 0 ? live : 0);
+
+    if (addQty <= 0 || addPrice <= 0) {
+      $("sim-avg-new").textContent = curQty > 0 ? fmtTRY(curAvg) : "—";
+      $("sim-avg-delta").textContent = "Miktar ve fiyat girin";
+      $("sim-avg-delta").className = "metric-sub mono";
+      $("sim-avg-needed").textContent = fmtTRY(0);
+      $("sim-avg-total-qty").textContent = `Yeni toplam: ${fmtQty(curQty, assetId)} ${asset.unit}`;
+      return;
+    }
+
+    const needed = addQty * addPrice;
+    const newTotalQty = curQty + addQty;
+    const newAvg = (curCost + needed) / newTotalQty;
+    const diff = curQty > 0 ? newAvg - curAvg : 0;
+    const diffPct = curAvg > 0 ? (diff / curAvg) * 100 : 0;
+
+    $("sim-avg-new").textContent = fmtTRY(newAvg);
+    if (curQty > 0) {
+      const cls = diff < 0 ? "val-pos" : diff > 0 ? "val-neg" : "";
+      $("sim-avg-delta").textContent = `Maliyet değişimi: ${fmtSignedTRY(diff)} (${fmtPct(diffPct)})`;
+      $("sim-avg-delta").className = `metric-sub mono ${cls}`;
+    } else {
+      $("sim-avg-delta").textContent = "İlk pozisyon maliyeti";
+      $("sim-avg-delta").className = "metric-sub mono";
+    }
+    $("sim-avg-needed").textContent = fmtTRY(needed);
+    $("sim-avg-total-qty").textContent = `Yeni toplam: ${fmtQty(newTotalQty, assetId)} ${asset.unit}`;
+  }
+
+  function renderScenarioRows(portfolio = null) {
+    if (!vault) return;
+    const p = portfolio || computePortfolio();
+    const wrap = $("sim-scenario-rows");
+    const heldRows = p.rows.filter((r) => r.qty > 1e-8 && r.asset.id !== "TRY" && r.asset.id !== "VADELI");
+
+    if (heldRows.length === 0) {
+      wrap.innerHTML = `<div class="muted-copy" style="padding:18px 0;">Hedef kur senaryosu için portföyünüzde en az bir altın, döviz veya kripto varlığı bulunmalıdır.</div>`;
+      $("sim-scenario-total").textContent = fmtDisplayCurrency(p.totalValueTRY);
+      $("sim-scenario-diff").textContent = "Mevcut değere göre fark: 0,00 ₺ (%0,00)";
+      return;
+    }
+
+    wrap.innerHTML = heldRows
+      .map((r) => {
+        const live = r.livePrice || 0;
+        const target = scenarioOverrides[r.asset.id] > 0 ? scenarioOverrides[r.asset.id] : live;
+        const pct = live > 0 ? ((target - live) / live) * 100 : 0;
+        const pctCls = pct > 0.01 ? "val-pos" : pct < -0.01 ? "val-neg" : "";
+        return `
+          <div class="scenario-row">
+            <div class="scenario-row-info">
+              <span class="scenario-row-name">
+                <span class="asset-dot" style="background:${r.asset.color}"></span>
+                <span>${escapeHtml(r.asset.short)}</span>
+              </span>
+              <span class="scenario-row-qty masked-num">${fmtQty(r.qty, r.asset.id)} ${escapeHtml(r.asset.unit)}</span>
+            </div>
+            <input
+              type="number"
+              step="any"
+              min="0"
+              class="scenario-input"
+              data-scenario-asset="${r.asset.id}"
+              value="${Number(target.toFixed(2))}"
+              aria-label="${escapeHtml(r.asset.name)} hedef fiyat"
+            />
+            <span class="scenario-row-pct ${pctCls}" data-scenario-pct-label="${r.asset.id}">${fmtPct(pct)}</span>
+          </div>
+        `;
+      })
+      .join("");
+
+    updateScenarioTotals(p);
+  }
+
+  function updateScenarioTotals(portfolio = null) {
+    if (!vault) return;
+    const p = portfolio || computePortfolio();
+    let scenarioTotal = 0;
+    for (const r of p.rows) {
+      if (r.qty <= 1e-8) continue;
+      if (r.asset.id === "TRY" || r.asset.id === "VADELI") {
+        scenarioTotal += r.qty;
+        continue;
+      }
+      const target = scenarioOverrides[r.asset.id] > 0 ? scenarioOverrides[r.asset.id] : r.livePrice;
+      scenarioTotal += r.qty * target;
+
+      const lbl = document.querySelector(`[data-scenario-pct-label="${r.asset.id}"]`);
+      if (lbl && r.livePrice > 0) {
+        const pct = ((target - r.livePrice) / r.livePrice) * 100;
+        lbl.textContent = fmtPct(pct);
+        lbl.className = `scenario-row-pct ${pct > 0.01 ? "val-pos" : pct < -0.01 ? "val-neg" : ""}`;
+      }
+    }
+
+    const diff = scenarioTotal - p.totalValueTRY;
+    const diffPct = p.totalValueTRY > 0 ? (diff / p.totalValueTRY) * 100 : 0;
+    const diffEl = $("sim-scenario-diff");
+    $("sim-scenario-total").textContent = fmtDisplayCurrency(scenarioTotal);
+    diffEl.textContent = `Mevcut değere göre fark: ${fmtDisplayCurrency(diff, true)} (${fmtPct(diffPct)})`;
+    diffEl.className = `conv-unit-rate mono masked-num ${diff > 0.01 ? "val-pos" : diff < -0.01 ? "val-neg" : ""}`;
+  }
+
   function renderMarketsTable() {
     const overrides = (vault && vault.settings && vault.settings.manualRates) || {};
     const hasManual = Object.keys(overrides).some((k) => overrides[k] > 0);
     $("reset-manual-rates-btn").classList.toggle("hidden", !hasManual);
 
-    $("markets-tbody").innerHTML = RateEngine.ASSETS.filter((a) => a.id !== "TRY")
+    $("markets-tbody").innerHTML = RateEngine.ASSETS.filter((a) => a.id !== "TRY" && a.id !== "VADELI")
       .map((a) => {
         const q = rateBundle.rates[a.id] || { buying: 0, selling: 0, change: 0 };
         const ch = Number(q.change) || 0;
@@ -1233,6 +1705,9 @@
     const optionsHtml = RateEngine.ASSETS.map(
       (a) => `<option value="${a.id}">${escapeHtml(a.name)} (${escapeHtml(a.unit)})</option>`
     ).join("");
+    const tradeableHtml = RateEngine.ASSETS.filter((a) => a.id !== "TRY" && a.id !== "VADELI")
+      .map((a) => `<option value="${a.id}">${escapeHtml(a.name)} (${escapeHtml(a.unit)})</option>`)
+      .join("");
 
     $("tx-asset-menu").innerHTML = RateEngine.ASSETS.map(
       (a) => `
@@ -1250,11 +1725,13 @@
     $("conv-from").innerHTML = optionsHtml;
     $("conv-to").innerHTML = optionsHtml;
     $("import-default-asset").innerHTML = optionsHtml;
+    $("sim-avg-asset").innerHTML = tradeableHtml;
 
     setTxAsset("GRA");
     $("conv-from").value = "GRA";
     $("conv-to").value = "TRY";
     $("import-default-asset").value = "GRA";
+    $("sim-avg-asset").value = "GRA";
   }
 
   function updateConverter() {
@@ -1796,7 +2273,7 @@
       renderAll();
     });
 
-    // Interactive Growth Chart Filter Pills & Clickable Donut Legend
+    // Interactive Growth Chart Filter Pills, Range Pills & Clickable Donut Legend
     $("growth-chart-filters").addEventListener("click", (e) => {
       const pill = e.target.closest("[data-chart-filter]");
       if (!pill || !vault) return;
@@ -1804,6 +2281,20 @@
       const portfolio = computePortfolio();
       renderDonutChart(portfolio);
       renderGrowthChart(portfolio);
+    });
+
+    $("growth-chart-ranges").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-chart-range]");
+      if (!btn || !vault) return;
+      activeChartRange = btn.dataset.chartRange || "ALL";
+      renderGrowthChart(computePortfolio());
+    });
+
+    $("monthly-mode-switch").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-monthly-mode]");
+      if (!btn || !vault) return;
+      activeMonthlyMode = btn.dataset.monthlyMode || "TRY";
+      renderMonthlyPace();
     });
 
     $("allocation-legend").addEventListener("click", (e) => {
@@ -2064,6 +2555,49 @@
       updateConverter();
     });
 
+    // What-If Simulators: Average Cost & Target Price Scenario
+    $("sim-avg-asset").addEventListener("change", () => {
+      $("sim-avg-asset").dataset.userPicked = "1";
+      const live = getPrice($("sim-avg-asset").value);
+      $("sim-avg-price").value = live > 0 ? Number(live.toFixed(2)) : "";
+      updateAvgCostSimulator();
+    });
+    $("sim-avg-qty").addEventListener("input", () => updateAvgCostSimulator());
+    $("sim-avg-price").addEventListener("input", () => updateAvgCostSimulator());
+    $("sim-avg-live-btn").addEventListener("click", () => {
+      const live = getPrice($("sim-avg-asset").value);
+      if (live > 0) {
+        $("sim-avg-price").value = Number(live.toFixed(2));
+        updateAvgCostSimulator();
+      }
+    });
+
+    $("sim-scenario-rows").addEventListener("input", (e) => {
+      const inp = e.target.closest("[data-scenario-asset]");
+      if (!inp || !vault) return;
+      const assetId = inp.dataset.scenarioAsset;
+      const val = Number(inp.value);
+      if (val > 0) scenarioOverrides[assetId] = val;
+      else delete scenarioOverrides[assetId];
+      updateScenarioTotals();
+    });
+
+    $("sim-scenario-presets").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-scenario-pct]");
+      if (!btn || !vault) return;
+      const pct = Number(btn.dataset.scenarioPct) || 0;
+      if (pct === 0) {
+        scenarioOverrides = {};
+      } else {
+        const p = computePortfolio();
+        for (const r of p.rows) {
+          if (r.qty <= 1e-8 || r.asset.id === "TRY" || r.asset.id === "VADELI") continue;
+          scenarioOverrides[r.asset.id] = Number((r.livePrice * (1 + pct / 100)).toFixed(2));
+        }
+      }
+      renderScenarioRows();
+    });
+
     // Settings: Preferences
     $("preferences-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -2220,6 +2754,10 @@
   }
 
   async function init() {
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+
     const savedTheme = localStorage.getItem(THEME_KEY) || "dark";
     applyTheme(savedTheme);
 
