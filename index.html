@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Birikim Kasası — Kişisel Altın & Döviz Portföy Takibi</title>
+  <meta name="description" content="Altın, Dolar, Euro ve tüm birikimlerinizi şifreli kasada güvenle ve canlı kurlarla takip edin." />
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2312151A'/%3E%3Ccircle cx='32' cy='32' r='18' fill='none' stroke='%23D4AF37' stroke-width='3.5'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23D4AF37'/%3E%3Cpath d='M32 14v6M32 44v6M14 32h6M44 32h6' stroke='%23D4AF37' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+
+  <!-- ==================== LOCK / SETUP SCREEN ==================== -->
+  <section id="auth-screen" class="auth-screen" aria-label="Kasa Girişi">
+    <div class="auth-shell">
+      <div class="auth-card">
+        <div class="vault-emblem" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="44" height="44" fill="none">
+            <circle cx="32" cy="32" r="24" stroke="currentColor" stroke-width="2" opacity="0.28"/>
+            <circle cx="32" cy="32" r="16" stroke="currentColor" stroke-width="2.2"/>
+            <circle cx="32" cy="32" r="4.5" fill="currentColor"/>
+            <path d="M32 16v5M32 43v5M16 32h5M43 32h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
+
+        <h1 class="auth-title">Birikim Kasası</h1>
+        <p id="auth-subtitle" class="auth-subtitle">
+          Altın, Euro ve Dolar portföyünüz uçtan uca AES-256 ile şifrelenir.
+        </p>
+
+        <!-- SETUP MODE (First time) -->
+        <form id="setup-form" class="auth-form hidden" autocomplete="off">
+          <div class="field">
+            <label for="setup-password">Ana Kasa Şifresi Belirleyin</label>
+            <div class="input-with-action">
+              <input id="setup-password" type="password" minlength="6" required placeholder="En az 6 karakter güçlü bir şifre" autocomplete="new-password" />
+              <button type="button" class="icon-btn-inline" data-toggle-pw="setup-password" aria-label="Şifreyi göster">Göster</button>
+            </div>
+            <div class="pw-strength" id="pw-strength" aria-live="polite">
+              <div class="pw-strength-bar"><span id="pw-strength-fill"></span></div>
+              <small id="pw-strength-text">Güçlü bir şifre seçin (harf + rakam önerilir)</small>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="setup-password-confirm">Şifreyi Tekrar Girin</label>
+            <input id="setup-password-confirm" type="password" minlength="6" required placeholder="Şifrenizi doğrulayın" autocomplete="new-password" />
+          </div>
+
+          <label class="checkbox-row">
+            <input id="setup-sample-data" type="checkbox" />
+            <span>Örnek işlemlerle başlat (sistemi hemen incelemek için)</span>
+          </label>
+
+          <p id="setup-error" class="form-error hidden" role="alert"></p>
+
+          <button type="submit" id="setup-submit-btn" class="btn btn-primary btn-full">
+            Kasayı Oluştur ve Kilitle
+          </button>
+
+          <div class="auth-divider"><span>veya mevcut yedeğiniz varsa</span></div>
+
+          <div class="auth-alt-actions">
+            <button type="button" id="auth-restore-file-btn" class="btn btn-ghost btn-sm">
+              Şifreli Yedek Yükle (.kasa)
+            </button>
+            <button type="button" id="auth-restore-gist-btn" class="btn btn-ghost btn-sm">
+              GitHub Gist'ten Getir
+            </button>
+          </div>
+          <input type="file" id="auth-file-input" accept=".kasa,.json" class="hidden" />
+        </form>
+
+        <!-- UNLOCK MODE (Vault exists) -->
+        <form id="unlock-form" class="auth-form hidden" autocomplete="off">
+          <div class="field">
+            <label for="unlock-password">Kasa Şifresi</label>
+            <div class="input-with-action">
+              <input id="unlock-password" type="password" required placeholder="Ana şifrenizi girin" autocomplete="current-password" />
+              <button type="button" class="icon-btn-inline" data-toggle-pw="unlock-password" aria-label="Şifreyi göster">Göster</button>
+            </div>
+          </div>
+
+          <p id="unlock-error" class="form-error hidden" role="alert"></p>
+
+          <button type="submit" id="unlock-submit-btn" class="btn btn-primary btn-full">
+            Kasayı Aç
+          </button>
+
+          <div class="auth-footer-links">
+            <button type="button" id="unlock-restore-file-btn" class="link-btn">Yedekten Geri Yükle</button>
+            <span class="dot-sep">•</span>
+            <button type="button" id="unlock-gist-sync-btn" class="link-btn">Gist'ten Eşitle</button>
+            <span class="dot-sep">•</span>
+            <button type="button" id="unlock-reset-btn" class="link-btn link-danger">Kasayı Sıfırla</button>
+          </div>
+        </form>
+
+        <!-- GIST RESTORE SUB-PANEL -->
+        <form id="gist-restore-form" class="auth-form hidden" autocomplete="off">
+          <div class="info-banner">
+            Diğer cihazınızdan senkronize ettiğiniz gizli GitHub Gist bilgilerini girin. Veri bu cihazda şifrenizle çözülür.
+          </div>
+          <div class="field">
+            <label for="restore-gist-token">GitHub Token (gist izinli)</label>
+            <input id="restore-gist-token" type="password" required placeholder="ghp_... veya github_pat_..." />
+          </div>
+          <div class="field">
+            <label for="restore-gist-id">Gist ID</label>
+            <input id="restore-gist-id" type="text" required placeholder="Örn: a1b2c3d4e5f6..." />
+          </div>
+          <p id="restore-gist-error" class="form-error hidden" role="alert"></p>
+          <div class="btn-row">
+            <button type="button" id="restore-gist-back-btn" class="btn btn-ghost">Geri</button>
+            <button type="submit" id="restore-gist-submit-btn" class="btn btn-primary">Kasayı İndir</button>
+          </div>
+        </form>
+
+        <div class="auth-security-note">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" aria-hidden="true">
+            <path d="M10 2.5L4 5v4.5c0 3.7 2.55 7.15 6 8 3.45-.85 6-4.3 6-8V5l-6-2.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M7.5 10.2l1.7 1.7 3.5-3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>PBKDF2 (310.000 tur) + AES-256-GCM tarayıcı içi şifreleme. Şifreniz hiçbir sunucuya gönderilmez.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MAIN APPLICATION ==================== -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" width="24" height="24" fill="none">
+              <circle cx="16" cy="16" r="12" stroke="currentColor" stroke-width="2"/>
+              <circle cx="16" cy="16" r="3.2" fill="currentColor"/>
+              <path d="M16 4v4M16 24v4M4 16h4M24 16h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <div>
+            <div class="brand-name">Birikim Kasası</div>
+            <div class="rate-status" id="rate-status">
+              <span class="status-dot" id="rate-status-dot"></span>
+              <span id="rate-status-text">Kurlar yükleniyor…</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="segmented" role="group" aria-label="Gösterim para birimi">
+            <button type="button" class="seg-btn active" data-display-cur="TRY" title="Türk Lirası">₺</button>
+            <button type="button" class="seg-btn" data-display-cur="USD" title="Amerikan Doları">$</button>
+            <button type="button" class="seg-btn" data-display-cur="EUR" title="Euro">€</button>
+            <button type="button" class="seg-btn" data-display-cur="GRA" title="Gram Altın Eşdeğeri">gr</button>
+          </div>
+
+          <button type="button" id="refresh-rates-btn" class="icon-btn" title="Kurları Şimdi Güncelle" aria-label="Kurları güncelle">
+            <svg viewBox="0 0 20 20" width="17" height="17" fill="none">
+              <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6M16.5 3.5v3.5H13" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+
+          <button type="button" id="privacy-toggle-btn" class="icon-btn" title="Tutarları Gizle / Göster" aria-label="Gizlilik modu">
+            <svg id="privacy-icon-show" viewBox="0 0 20 20" width="17" height="17" fill="none">
+              <path d="M2.2 10s2.8-5 7.8-5 7.8 5 7.8 5-2.8 5-7.8 5-7.8-5-7.8-5z" stroke="currentColor" stroke-width="1.6"/>
+              <circle cx="10" cy="10" r="2.4" stroke="currentColor" stroke-width="1.6"/>
+            </svg>
+            <svg id="privacy-icon-hide" class="hidden" viewBox="0 0 20 20" width="17" height="17" fill="none">
+              <path d="M3 3l14 14M8.5 8.6a2.3 2.3 0 0 0 2.9 2.9M5.2 5.9C3.4 7.3 2.2 10 2.2 10s2.8 5 7.8 5c1.5 0 2.8-.4 3.9-1.1M10 5c5 0 7.8 5 7.8 5s-.8 1.5-2.2 2.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+          </button>
+
+          <button type="button" id="theme-toggle-btn" class="icon-btn" title="Tema Değiştir (Koyu / Açık)" aria-label="Tema değiştir">
+            <svg id="theme-icon-sun" viewBox="0 0 20 20" width="17" height="17" fill="none">
+              <circle cx="10" cy="10" r="3.6" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <svg id="theme-icon-moon" class="hidden" viewBox="0 0 20 20" width="17" height="17" fill="none">
+              <path d="M16.5 12.2A6.8 6.8 0 0 1 7.8 3.5a6.8 6.8 0 1 0 8.7 8.7z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+            </svg>
+          </button>
+
+          <button type="button" id="open-tx-modal-btn" class="btn btn-primary btn-sm">
+            <span aria-hidden="true">+</span> Alım / Satım
+          </button>
+
+          <button type="button" id="lock-vault-btn" class="btn btn-ghost btn-sm" title="Kasayı Kilitle">
+            Kilitle
+          </button>
+        </div>
+      </div>
+
+      <!-- Live Ticker Bar -->
+      <div class="ticker-bar" aria-label="Canlı Piyasa Kurları">
+        <div class="ticker-inner" id="ticker-strip"></div>
+      </div>
+
+      <!-- Primary Navigation Tabs -->
+      <nav class="nav-tabs" aria-label="Ana Menü">
+        <div class="nav-tabs-inner">
+          <button type="button" class="nav-tab active" data-tab="overview">Genel Bakış</button>
+          <button type="button" class="nav-tab" data-tab="transactions">İşlem Defteri <span id="tx-count-badge" class="tab-badge">0</span></button>
+          <button type="button" class="nav-tab" data-tab="markets">Canlı Kurlar & Hesaplayıcı</button>
+          <button type="button" class="nav-tab" data-tab="settings">Güvenlik & Yedekleme</button>
+        </div>
+      </nav>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="main-container">
+
+      <!-- ==================== TAB 1: OVERVIEW ==================== -->
+      <section id="tab-overview" class="tab-panel active">
+        <!-- Net Worth Hero -->
+        <div class="hero-grid">
+          <div class="hero-primary surface">
+            <div class="hero-top-row">
+              <span class="eyebrow">TOPLAM PORTFÖY DEĞERİ</span>
+              <div class="price-mode-chip" id="price-mode-chip" title="Değerleme kuru (Ayarlardan değiştirilebilir)">
+                Alış Kuru (Bozdurma)
+              </div>
+            </div>
+            <div class="hero-value masked-num" id="total-wealth-value">0,00 ₺</div>
+            <div class="hero-equivalents masked-num" id="total-wealth-equivalents">
+              <span>≈ $0,00</span>
+              <span>•</span>
+              <span>≈ €0,00</span>
+              <span>•</span>
+              <span>≈ 0,00 gr Altın</span>
+            </div>
+
+            <!-- Goal progress (optional) -->
+            <div id="goal-bar-wrap" class="goal-wrap hidden">
+              <div class="goal-header">
+                <span id="goal-label-text">Hedef</span>
+                <span id="goal-progress-text" class="mono masked-num">0%</span>
+              </div>
+              <div class="goal-track"><div id="goal-fill" class="goal-fill"></div></div>
+            </div>
+          </div>
+
+          <div class="hero-metrics">
+            <div class="metric-card surface">
+              <span class="metric-label">Toplam Maliyet</span>
+              <div class="metric-value mono masked-num" id="metric-cost">0,00 ₺</div>
+              <span class="metric-sub" id="metric-asset-count">0 aktif varlık</span>
+            </div>
+            <div class="metric-card surface">
+              <span class="metric-label">Açık Kâr / Zarar</span>
+              <div class="metric-value mono masked-num" id="metric-unrealized">0,00 ₺</div>
+              <span class="metric-sub mono" id="metric-unrealized-pct">%0,00</span>
+            </div>
+            <div class="metric-card surface">
+              <span class="metric-label">Gerçekleşen Kâr</span>
+              <div class="metric-value mono masked-num" id="metric-realized">0,00 ₺</div>
+              <span class="metric-sub">Tamamlanan satışlardan</span>
+            </div>
+            <div class="metric-card surface">
+              <span class="metric-label">Toplam Net Getiri</span>
+              <div class="metric-value mono masked-num" id="metric-total-pl">0,00 ₺</div>
+              <span class="metric-sub mono" id="metric-total-pl-pct">Açık + Gerçekleşen</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Holdings Table -->
+        <div class="surface section-card">
+          <div class="section-header">
+            <div>
+              <h2>Varlıklarım</h2>
+              <p class="section-desc">Ağırlıklı ortalama maliyet ve canlı kur bazlı anlık değerleme</p>
+            </div>
+            <div class="section-actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="toggle-zero-holdings-btn">Sıfırlananları Göster</button>
+              <button type="button" class="btn btn-primary btn-sm" id="add-tx-from-holdings-btn">+ İşlem Ekle</button>
+            </div>
+          </div>
+
+          <div id="holdings-empty" class="empty-state hidden">
+            <div class="empty-title">Henüz kayıtlı birikiminiz yok</div>
+            <p>İlk altın, euro veya dolar alımınızı ekleyerek portföyünüzü otomatik takip etmeye başlayın.</p>
+            <button type="button" class="btn btn-primary" id="empty-add-btn">+ İlk İşlemi Ekle</button>
+          </div>
+
+          <div class="table-wrap" id="holdings-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Varlık</th>
+                  <th class="num">Miktar</th>
+                  <th class="num">Ort. Maliyet</th>
+                  <th class="num">Güncel Kur</th>
+                  <th class="num">Güncel Değer</th>
+                  <th class="num">Kâr / Zarar</th>
+                  <th class="num">Pay</th>
+                  <th class="num">İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="holdings-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Charts Grid -->
+        <div class="charts-grid">
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>Varlık Dağılımı</h2>
+                <p class="section-desc">Portföy ağırlık oranları</p>
+              </div>
+            </div>
+            <div class="donut-layout">
+              <div id="allocation-donut" class="donut-box"></div>
+              <div id="allocation-legend" class="donut-legend"></div>
+            </div>
+          </div>
+
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>Birikim Gelişimi</h2>
+                <p class="section-desc">Zaman içi toplam maliyet ve kasa değeri seyri</p>
+              </div>
+              <div class="chart-legend-inline">
+                <span><i class="legend-dot dot-gold"></i>Portföy Değeri</span>
+                <span><i class="legend-dot dot-muted"></i>Yatırılan Maliyet</span>
+              </div>
+            </div>
+            <div id="growth-chart" class="growth-chart-box"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: TRANSACTIONS ==================== -->
+      <section id="tab-transactions" class="tab-panel">
+        <div class="surface section-card">
+          <div class="section-header">
+            <div>
+              <h2>Alım / Satım İşlem Defteri</h2>
+              <p class="section-desc">Tüm geçmiş işlemleriniz şifreli kasada saklanır</p>
+            </div>
+            <div class="section-actions">
+              <button type="button" id="export-csv-btn" class="btn btn-ghost btn-sm">CSV İndir</button>
+              <button type="button" id="add-tx-from-ledger-btn" class="btn btn-primary btn-sm">+ Yeni İşlem</button>
+            </div>
+          </div>
+
+          <div class="filter-bar">
+            <input id="tx-search" type="search" placeholder="Not, yer veya varlık ara…" aria-label="İşlem ara" />
+            <select id="tx-filter-asset" aria-label="Varlığa göre filtrele">
+              <option value="ALL">Tüm Varlıklar</option>
+            </select>
+            <select id="tx-filter-type" aria-label="İşlem türüne göre filtrele">
+              <option value="ALL">Alım & Satım</option>
+              <option value="buy">Sadece Alım</option>
+              <option value="sell">Sadece Satım</option>
+            </select>
+          </div>
+
+          <div id="tx-empty" class="empty-state hidden">
+            <div class="empty-title">Kayıtlı işlem bulunamadı</div>
+            <p>Yeni alım veya satım ekleyebilir ya da filtreleri temizleyebilirsiniz.</p>
+          </div>
+
+          <div class="table-wrap" id="tx-table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th>Tür</th>
+                  <th>Varlık</th>
+                  <th class="num">Miktar</th>
+                  <th class="num">Birim Fiyat</th>
+                  <th class="num">Toplam Tutar</th>
+                  <th>Yer / Not</th>
+                  <th class="num">Düzenle</th>
+                </tr>
+              </thead>
+              <tbody id="tx-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: MARKETS & CALCULATOR ==================== -->
+      <section id="tab-markets" class="tab-panel">
+        <div class="markets-grid">
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>Canlı Piyasa Kurları</h2>
+                <p class="section-desc" id="market-source-desc">Otomatik güncellenen serbest piyasa verileri</p>
+              </div>
+              <div class="section-actions">
+                <button type="button" id="reset-manual-rates-btn" class="btn btn-ghost btn-sm hidden">Manuel Kurları Sıfırla</button>
+                <button type="button" id="markets-refresh-btn" class="btn btn-primary btn-sm">Yenile</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Varlık</th>
+                    <th class="num">Alış (₺)</th>
+                    <th class="num">Satış (₺)</th>
+                    <th class="num">Değişim</th>
+                    <th class="num">Özel Kur</th>
+                  </tr>
+                </thead>
+                <tbody id="markets-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>Hızlı Çevirici</h2>
+                <p class="section-desc">"Şu an bozdursam / alsam ne kadar eder?"</p>
+              </div>
+            </div>
+
+            <div class="converter-box">
+              <div class="field">
+                <label for="conv-amount">Miktar</label>
+                <input id="conv-amount" type="number" step="any" min="0" value="10" />
+              </div>
+
+              <div class="converter-pair">
+                <div class="field">
+                  <label for="conv-from">Kaynak Varlık</label>
+                  <select id="conv-from"></select>
+                </div>
+                <button type="button" id="conv-swap-btn" class="icon-btn swap-btn" title="Değiştir" aria-label="Varlıkları değiştir">⇄</button>
+                <div class="field">
+                  <label for="conv-to">Hedef Varlık</label>
+                  <select id="conv-to"></select>
+                </div>
+              </div>
+
+              <div class="converter-result">
+                <span class="eyebrow">TAHMİNİ KARŞILIK</span>
+                <div id="conv-output" class="conv-output mono">0,00</div>
+                <div id="conv-unit-rate" class="conv-unit-rate mono">1 birim = —</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: SETTINGS & BACKUP ==================== -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="settings-grid">
+          <!-- Valuation & Goals -->
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>Portföy Tercihleri & Hedef</h2>
+                <p class="section-desc">Hesaplama yöntemi, otomatik kilitleme ve birikim hedefi</p>
+              </div>
+            </div>
+
+            <form id="preferences-form" class="settings-form">
+              <div class="field">
+                <label for="pref-rate-mode">Değerleme Kuru</label>
+                <select id="pref-rate-mode">
+                  <option value="buying">Alış Kuru — Gerçekçi bozdurma değeri (Önerilen)</option>
+                  <option value="selling">Satış Kuru — Yeniden alış maliyeti</option>
+                  <option value="mid">Orta Kur — Alış/Satış ortalaması</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="pref-autolock">Otomatik Kilitleme Süresi</label>
+                <select id="pref-autolock">
+                  <option value="5">5 dakika hareketsizlikte kilitle</option>
+                  <option value="15">15 dakika hareketsizlikte kilitle</option>
+                  <option value="30">30 dakika hareketsizlikte kilitle</option>
+                  <option value="0">Otomatik kilitleme kapalı</option>
+                </select>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <label for="pref-goal-title">Birikim Hedefi Adı (İsteğe Bağlı)</label>
+                  <input id="pref-goal-title" type="text" placeholder="Örn: Ev Peşinatı, 100 gr Altın" />
+                </div>
+                <div class="field">
+                  <label for="pref-goal-amount">Hedef Tutar (₺)</label>
+                  <input id="pref-goal-amount" type="number" min="0" step="any" placeholder="Örn: 1000000" />
+                </div>
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-sm">Tercihleri Kaydet</button>
+            </form>
+          </div>
+
+          <!-- Encrypted Local Backup -->
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>Şifreli Yedekleme</h2>
+                <p class="section-desc">Verileriniz indirilirken de AES-256 şifreli kalır</p>
+              </div>
+            </div>
+
+            <div class="backup-actions">
+              <button type="button" id="download-backup-btn" class="btn btn-primary btn-sm">Şifreli Yedek İndir (.kasa)</button>
+              <button type="button" id="upload-backup-btn" class="btn btn-ghost btn-sm">Yedek Dosyası Yükle</button>
+              <input type="file" id="settings-file-input" accept=".kasa,.json" class="hidden" />
+            </div>
+
+            <hr class="sep" />
+
+            <h3 class="sub-heading">Ücretsiz Çoklu Cihaz Eşitleme (GitHub Gist)</h3>
+            <p class="muted-copy">
+              Telefon ve bilgisayar arasında ücretsiz senkronizasyon için <strong>gist</strong> izinli bir GitHub Personal Access Token girin. Veriniz GitHub'a yüklenmeden önce tarayıcıda ana şifrenizle şifrelenir.
+            </p>
+
+            <form id="gist-settings-form" class="settings-form">
+              <div class="field">
+                <label for="gist-token-input">GitHub Personal Access Token (gist scope)</label>
+                <input id="gist-token-input" type="password" placeholder="ghp_... (yalnızca şifreli kasada saklanır)" />
+              </div>
+              <div class="field">
+                <label for="gist-id-input">Gizli Gist ID (Boş bırakırsanız ilk eşitlemede otomatik oluşturulur)</label>
+                <input id="gist-id-input" type="text" placeholder="Otomatik oluşturulur" />
+              </div>
+              <div class="btn-row">
+                <button type="submit" class="btn btn-primary btn-sm">Gist'e Kaydet & Eşitle</button>
+                <button type="button" id="gist-pull-btn" class="btn btn-ghost btn-sm">Gist'ten Çek</button>
+              </div>
+              <p id="gist-status-msg" class="muted-copy"></p>
+            </form>
+          </div>
+
+          <!-- Password Change & Danger Zone -->
+          <div class="surface section-card">
+            <div class="section-header">
+              <div>
+                <h2>Ana Şifreyi Değiştir</h2>
+                <p class="section-desc">Tüm kasa yeni şifrenizle yeniden şifrelenir</p>
+              </div>
+            </div>
+
+            <form id="change-pw-form" class="settings-form">
+              <div class="field">
+                <label for="current-pw-input">Mevcut Şifre</label>
+                <input id="current-pw-input" type="password" required />
+              </div>
+              <div class="field">
+                <label for="new-pw-input">Yeni Şifre (en az 6 karakter)</label>
+                <input id="new-pw-input" type="password" minlength="6" required />
+              </div>
+              <div class="field">
+                <label for="new-pw-confirm-input">Yeni Şifre Tekrar</label>
+                <input id="new-pw-confirm-input" type="password" minlength="6" required />
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Şifreyi Güncelle</button>
+            </form>
+
+            <hr class="sep" />
+
+            <div class="danger-zone">
+              <div>
+                <strong>Kasayı Bu Cihazdan Sil</strong>
+                <p class="muted-copy">Tarayıcıdaki şifreli verileri kalıcı olarak temizler. Önce yedek almanız önerilir.</p>
+              </div>
+              <button type="button" id="danger-wipe-btn" class="btn btn-danger btn-sm">Verileri Temizle</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== TRANSACTION MODAL ==================== -->
+  <div id="tx-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tx-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="tx-modal-title">Yeni Alım / Satım Ekle</h2>
+        <button type="button" class="icon-btn" id="tx-modal-close" aria-label="Kapat">✕</button>
+      </div>
+
+      <form id="tx-form" class="modal-form">
+        <input type="hidden" id="tx-edit-id" value="" />
+
+        <div class="type-switch" role="group" aria-label="İşlem türü">
+          <button type="button" class="type-btn active" data-tx-type="buy">Alım (Ekle)</button>
+          <button type="button" class="type-btn" data-tx-type="sell">Satım (Bozdur)</button>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="tx-asset">Varlık</label>
+            <select id="tx-asset" required></select>
+          </div>
+          <div class="field">
+            <label for="tx-date">Tarih</label>
+            <input id="tx-date" type="date" required />
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="tx-qty">Miktar <span id="tx-unit-hint" class="muted-inline">(gr / adet)</span></label>
+            <input id="tx-qty" type="number" step="any" min="0.0001" required placeholder="Örn: 10" />
+          </div>
+          <div class="field">
+            <label for="tx-price">
+              Birim Fiyat (₺)
+              <button type="button" id="tx-fill-live-btn" class="link-btn-xs">Canlı kuru doldur</button>
+            </label>
+            <input id="tx-price" type="number" step="any" min="0" required placeholder="Örn: 6100" />
+          </div>
+        </div>
+
+        <div class="tx-total-preview">
+          <span>Toplam İşlem Tutarı</span>
+          <strong id="tx-total-display" class="mono">0,00 ₺</strong>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="tx-location">Saklama Yeri / Hesap</label>
+            <input id="tx-location" type="text" list="location-presets" placeholder="Örn: Banka, Fiziki Kasa" />
+            <datalist id="location-presets">
+              <option value="Banka Hesabı"></option>
+              <option value="Fiziki / Kasa"></option>
+              <option value="Kuyumcu"></option>
+              <option value="Yatırım Hesabı"></option>
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="tx-note">Not (İsteğe bağlı)</label>
+            <input id="tx-note" type="text" placeholder="Örn: Maaş birikimi" />
+          </div>
+        </div>
+
+        <p id="tx-form-error" class="form-error hidden" role="alert"></p>
+
+        <div class="modal-footer">
+          <button type="button" id="tx-delete-btn" class="btn btn-danger btn-sm hidden">İşlemi Sil</button>
+          <div class="modal-footer-right">
+            <button type="button" id="tx-cancel-btn" class="btn btn-ghost">İptal</button>
+            <button type="submit" id="tx-save-btn" class="btn btn-primary">Kaydet</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="./crypto.js"></script>
+  <script src="./rates.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

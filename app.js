@@ -1,0 +1,1586 @@
+/**
+ * Birikim Kasası — Main Application Controller
+ * Portfolio Accounting (Weighted Average Cost), Charts, Live Rates, Encrypted Persistence
+ */
+
+(() => {
+  "use strict";
+
+  const THEME_KEY = "birikim_kasasi_theme";
+  const RATE_REFRESH_MS = 60_000;
+
+  // In-memory unlocked session state (wiped completely on lock)
+  let sessionPassword = null;
+  let vault = null;
+  let rateBundle = {
+    rates: RateEngine.BASELINE_RATES,
+    updatedAt: "Yükleniyor…",
+    source: "Yükleniyor…",
+    status: "fallback",
+  };
+  let displayCurrency = "TRY";
+  let showZeroHoldings = false;
+  let activeTxType = "buy";
+  let rateTimer = null;
+  let autoLockTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  // =========================================================================
+  // Formatting & Helpers
+  // =========================================================================
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtNum(val, decimals = 2) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return "0,00";
+    return n.toLocaleString("tr-TR", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+  }
+
+  function fmtQty(val, assetId) {
+    const n = Number(val) || 0;
+    const isWholeCoin = ["CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI"].includes(assetId);
+    const decimals = isWholeCoin && Number.isInteger(n) ? 0 : Math.abs(n) < 1 ? 4 : 2;
+    return n.toLocaleString("tr-TR", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: 4,
+    });
+  }
+
+  function fmtTRY(val) {
+    return `${fmtNum(val, 2)} ₺`;
+  }
+
+  function fmtSignedTRY(val) {
+    const n = Number(val) || 0;
+    const sign = n > 0 ? "+" : n < 0 ? "-" : "";
+    return `${sign}${fmtNum(Math.abs(n), 2)} ₺`;
+  }
+
+  function fmtDisplayCurrency(tryAmount, signed = false) {
+    const n = Number(tryAmount) || 0;
+    const sign = signed ? (n > 0 ? "+" : n < 0 ? "-" : "") : n < 0 ? "-" : "";
+    const abs = Math.abs(n);
+
+    if (displayCurrency === "USD") {
+      const rate = getPrice("USD") || 1;
+      return `${sign}$${fmtNum(abs / rate, 2)}`;
+    }
+    if (displayCurrency === "EUR") {
+      const rate = getPrice("EUR") || 1;
+      return `${sign}€${fmtNum(abs / rate, 2)}`;
+    }
+    if (displayCurrency === "GRA") {
+      const rate = getPrice("GRA") || 1;
+      return `${sign}${fmtNum(abs / rate, 2)} gr`;
+    }
+    return `${sign}${fmtNum(abs, 2)} ₺`;
+  }
+
+  function fmtPct(val) {
+    const n = Number(val) || 0;
+    const sign = n > 0 ? "+" : "";
+    return `${sign}%${fmtNum(n, 2)}`;
+  }
+
+  function todayISO() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function uid() {
+    return `tx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function toast(message, type = "info") {
+    const container = $("toast-container");
+    const el = document.createElement("div");
+    el.className = `toast ${type}`;
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transition = "opacity 0.25s ease";
+      setTimeout(() => el.remove(), 260);
+    }, 3400);
+  }
+
+  function getPrice(assetId) {
+    const mode = (vault && vault.settings && vault.settings.rateMode) || "buying";
+    const overrides = (vault && vault.settings && vault.settings.manualRates) || {};
+    return RateEngine.getUnitPrice(assetId, rateBundle.rates, mode, overrides);
+  }
+
+  // =========================================================================
+  // Default Vault Schema & Sample Data
+  // =========================================================================
+
+  function createEmptyVault() {
+    return {
+      version: 1,
+      createdAt: new Date().toISOString(),
+      transactions: [],
+      snapshots: [],
+      settings: {
+        rateMode: "buying",
+        autoLockMinutes: 15,
+        goalTitle: "",
+        goalAmountTRY: 0,
+        manualRates: {},
+        gistToken: "",
+        gistId: "",
+      },
+    };
+  }
+
+  function createSampleTransactions() {
+    const now = new Date();
+    const monthsAgo = (m) => {
+      const d = new Date(now);
+      d.setMonth(d.getMonth() - m);
+      return d.toISOString().slice(0, 10);
+    };
+
+    const gra = RateEngine.BASELINE_RATES.GRA.buying;
+    const usd = RateEngine.BASELINE_RATES.USD.buying;
+    const eur = RateEngine.BASELINE_RATES.EUR.buying;
+    const ceyrek = RateEngine.BASELINE_RATES.CEYREKALTIN.buying;
+    const gumus = RateEngine.BASELINE_RATES.GUMUS.buying;
+
+    return [
+      {
+        id: uid(),
+        type: "buy",
+        asset: "GRA",
+        qty: 15,
+        unitPrice: Math.round(gra * 0.78),
+        date: monthsAgo(6),
+        location: "Banka Hesabı",
+        note: "İlk altın birikimi",
+        createdAt: Date.now() - 600000,
+      },
+      {
+        id: uid(),
+        type: "buy",
+        asset: "USD",
+        qty: 1500,
+        unitPrice: Number((usd * 0.86).toFixed(2)),
+        date: monthsAgo(5),
+        location: "Döviz Hesabı",
+        note: "Dolar alımı",
+        createdAt: Date.now() - 500000,
+      },
+      {
+        id: uid(),
+        type: "buy",
+        asset: "EUR",
+        qty: 900,
+        unitPrice: Number((eur * 0.89).toFixed(2)),
+        date: monthsAgo(4),
+        location: "Döviz Hesabı",
+        note: "Avrupa tatil / birikim",
+        createdAt: Date.now() - 400000,
+      },
+      {
+        id: uid(),
+        type: "buy",
+        asset: "CEYREKALTIN",
+        qty: 4,
+        unitPrice: Math.round(ceyrek * 0.85),
+        date: monthsAgo(3),
+        location: "Fiziki / Kasa",
+        note: "Kapalıçarşı",
+        createdAt: Date.now() - 300000,
+      },
+      {
+        id: uid(),
+        type: "buy",
+        asset: "GRA",
+        qty: 10,
+        unitPrice: Math.round(gra * 0.91),
+        date: monthsAgo(2),
+        location: "Banka Hesabı",
+        note: "Aylık düzenli alım",
+        createdAt: Date.now() - 200000,
+      },
+      {
+        id: uid(),
+        type: "sell",
+        asset: "USD",
+        qty: 300,
+        unitPrice: Number((usd * 0.96).toFixed(2)),
+        date: monthsAgo(1),
+        location: "Döviz Hesabı",
+        note: "Kısmi kâr realizasyonu",
+        createdAt: Date.now() - 100000,
+      },
+      {
+        id: uid(),
+        type: "buy",
+        asset: "GUMUS",
+        qty: 250,
+        unitPrice: Number((gumus * 0.84).toFixed(2)),
+        date: monthsAgo(1),
+        location: "Yatırım Hesabı",
+        note: "Gümüş çeşitlendirme",
+        createdAt: Date.now() - 50000,
+      },
+    ];
+  }
+
+  // =========================================================================
+  // Portfolio Accounting Engine (Weighted Average Cost)
+  // =========================================================================
+
+  function computePortfolio() {
+    const txs = [...(vault.transactions || [])].sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    const positions = {};
+    for (const a of RateEngine.ASSETS) {
+      positions[a.id] = {
+        asset: a,
+        qty: 0,
+        costBasis: 0,
+        avgCost: 0,
+        realizedPL: 0,
+        txCount: 0,
+      };
+    }
+
+    let totalRealizedPL = 0;
+
+    for (const tx of txs) {
+      const pos = positions[tx.asset];
+      if (!pos) continue;
+      const qty = Number(tx.qty) || 0;
+      const price = Number(tx.unitPrice) || 0;
+      if (qty <= 0) continue;
+
+      pos.txCount += 1;
+
+      if (tx.type === "buy") {
+        pos.costBasis += qty * price;
+        pos.qty += qty;
+        pos.avgCost = pos.qty > 0 ? pos.costBasis / pos.qty : 0;
+      } else if (tx.type === "sell") {
+        const matchedQty = Math.min(qty, pos.qty);
+        const costRemoved = matchedQty * pos.avgCost;
+        const proceeds = qty * price;
+        const pl = proceeds - costRemoved;
+        pos.realizedPL += pl;
+        totalRealizedPL += pl;
+        pos.qty = Math.max(0, pos.qty - qty);
+        pos.costBasis = pos.qty > 1e-8 ? pos.qty * pos.avgCost : 0;
+        if (pos.qty <= 1e-8) {
+          pos.qty = 0;
+          pos.costBasis = 0;
+          pos.avgCost = 0;
+        }
+      }
+    }
+
+    let totalValueTRY = 0;
+    let totalCostTRY = 0;
+    const rows = [];
+
+    for (const pos of Object.values(positions)) {
+      if (pos.txCount === 0) continue;
+      const livePrice = getPrice(pos.asset.id);
+      const currentValue = pos.qty * livePrice;
+      const unrealizedPL = currentValue - pos.costBasis;
+      const unrealizedPct = pos.costBasis > 0 ? (unrealizedPL / pos.costBasis) * 100 : 0;
+
+      totalValueTRY += currentValue;
+      totalCostTRY += pos.costBasis;
+
+      rows.push({
+        ...pos,
+        livePrice,
+        currentValue,
+        unrealizedPL,
+        unrealizedPct,
+        sharePct: 0,
+      });
+    }
+
+    for (const r of rows) {
+      r.sharePct = totalValueTRY > 0 ? (r.currentValue / totalValueTRY) * 100 : 0;
+    }
+
+    rows.sort((a, b) => b.currentValue - a.currentValue);
+
+    const totalUnrealizedPL = totalValueTRY - totalCostTRY;
+    const totalUnrealizedPct = totalCostTRY > 0 ? (totalUnrealizedPL / totalCostTRY) * 100 : 0;
+    const totalNetPL = totalUnrealizedPL + totalRealizedPL;
+
+    return {
+      rows,
+      activeCount: rows.filter((r) => r.qty > 1e-8).length,
+      totalValueTRY,
+      totalCostTRY,
+      totalUnrealizedPL,
+      totalUnrealizedPct,
+      totalRealizedPL,
+      totalNetPL,
+    };
+  }
+
+  function recordDailySnapshot(portfolio) {
+    if (!vault || !portfolio || portfolio.totalValueTRY <= 0) return;
+    const today = todayISO();
+    vault.snapshots = vault.snapshots || [];
+    const existing = vault.snapshots.find((s) => s.date === today);
+    const point = {
+      date: today,
+      valueTRY: Number(portfolio.totalValueTRY.toFixed(2)),
+      costTRY: Number(portfolio.totalCostTRY.toFixed(2)),
+    };
+    if (existing) {
+      existing.valueTRY = point.valueTRY;
+      existing.costTRY = point.costTRY;
+    } else {
+      vault.snapshots.push(point);
+      if (vault.snapshots.length > 365) {
+        vault.snapshots = vault.snapshots.slice(-365);
+      }
+    }
+  }
+
+  // =========================================================================
+  // Encrypted Persistence & Auto-Lock
+  // =========================================================================
+
+  async function persistVault(syncToGist = false) {
+    if (!vault || !sessionPassword) return;
+    const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
+    VaultCrypto.saveLocalEnvelope(envelope);
+
+    if (syncToGist && vault.settings.gistToken) {
+      try {
+        const res = await VaultCrypto.pushToGist(
+          envelope,
+          vault.settings.gistToken,
+          vault.settings.gistId
+        );
+        if (res && res.id && res.id !== vault.settings.gistId) {
+          vault.settings.gistId = res.id;
+          $("gist-id-input").value = res.id;
+          const updatedEnv = await VaultCrypto.encryptVault(vault, sessionPassword);
+          VaultCrypto.saveLocalEnvelope(updatedEnv);
+          await VaultCrypto.pushToGist(updatedEnv, vault.settings.gistToken, res.id);
+        }
+        $("gist-status-msg").textContent = `Son Gist eşitleme: ${new Date().toLocaleTimeString("tr-TR")} (ID: ${vault.settings.gistId})`;
+      } catch (err) {
+        toast(`Gist eşitleme hatası: ${err.message}`, "error");
+      }
+    }
+  }
+
+  function resetAutoLockTimer() {
+    if (autoLockTimer) clearTimeout(autoLockTimer);
+    if (!vault) return;
+    const mins = Number(vault.settings.autoLockMinutes ?? 15);
+    if (mins <= 0) return;
+    autoLockTimer = setTimeout(() => {
+      lockVault("Hareketsizlik nedeniyle kasa otomatik kilitlendi.");
+    }, mins * 60 * 1000);
+  }
+
+  function lockVault(reason = "") {
+    sessionPassword = null;
+    vault = null;
+    if (rateTimer) clearInterval(rateTimer);
+    if (autoLockTimer) clearTimeout(autoLockTimer);
+
+    // Scrub sensitive tables from DOM
+    $("holdings-tbody").innerHTML = "";
+    $("tx-tbody").innerHTML = "";
+    $("total-wealth-value").textContent = "—";
+
+    $("app-shell").classList.add("hidden");
+    $("auth-screen").classList.remove("hidden");
+    showAuthView("unlock");
+    $("unlock-password").value = "";
+    $("unlock-error").classList.add("hidden");
+    setTimeout(() => $("unlock-password").focus(), 40);
+
+    if (reason) toast(reason, "info");
+  }
+
+  // =========================================================================
+  // Auth Screen Views & Handlers
+  // =========================================================================
+
+  function showAuthView(mode) {
+    $("setup-form").classList.toggle("hidden", mode !== "setup");
+    $("unlock-form").classList.toggle("hidden", mode !== "unlock");
+    $("gist-restore-form").classList.toggle("hidden", mode !== "gist");
+
+    if (mode === "setup") {
+      $("auth-subtitle").textContent =
+        "İlk kez giriş yapıyorsunuz. Birikimlerinizi şifrelemek için bir ana şifre belirleyin.";
+    } else if (mode === "unlock") {
+      $("auth-subtitle").textContent =
+        "Kasanız bu cihazda AES-256 ile kilitli. Devam etmek için ana şifrenizi girin.";
+    } else {
+      $("auth-subtitle").textContent =
+        "Gizli GitHub Gist yedeğinizi bu cihaza indirin.";
+    }
+  }
+
+  function evaluatePasswordStrength(pw) {
+    let score = 0;
+    if (pw.length >= 6) score += 25;
+    if (pw.length >= 10) score += 25;
+    if (/[A-ZÇĞİÖŞÜ]/.test(pw) && /[a-zçğıöşü]/.test(pw)) score += 20;
+    if (/\d/.test(pw)) score += 15;
+    if (/[^A-Za-z0-9ÇĞİÖŞÜçğıöşü]/.test(pw)) score += 15;
+
+    const fill = $("pw-strength-fill");
+    const text = $("pw-strength-text");
+    fill.style.width = `${score}%`;
+
+    if (!pw) {
+      fill.style.background = "var(--gold)";
+      text.textContent = "Güçlü bir şifre seçin (harf + rakam önerilir)";
+    } else if (score < 45) {
+      fill.style.background = "var(--negative)";
+      text.textContent = "Zayıf şifre — daha uzun ve rakamlı yapın";
+    } else if (score < 75) {
+      fill.style.background = "var(--gold)";
+      text.textContent = "Orta güçte şifre";
+    } else {
+      fill.style.background = "var(--positive)";
+      text.textContent = "Güçlü kasa şifresi";
+    }
+  }
+
+  async function enterUnlockedApp() {
+    $("auth-screen").classList.add("hidden");
+    $("app-shell").classList.remove("hidden");
+
+    populateAssetSelects();
+    loadSettingsToForm();
+    renderAll();
+    resetAutoLockTimer();
+
+    await refreshRates(false);
+    if (rateTimer) clearInterval(rateTimer);
+    rateTimer = setInterval(() => refreshRates(true), RATE_REFRESH_MS);
+  }
+
+  // =========================================================================
+  // Live Rates Refresh
+  // =========================================================================
+
+  async function refreshRates(silent = false) {
+    const btn = $("refresh-rates-btn");
+    btn.classList.add("spinning");
+    try {
+      rateBundle = await RateEngine.fetchLiveRates();
+      const dot = $("rate-status-dot");
+      dot.className = `status-dot ${rateBundle.status}`;
+      $("rate-status-text").textContent = `${rateBundle.source} • ${rateBundle.updatedAt}`;
+      $("market-source-desc").textContent = `Kaynak: ${rateBundle.source} — Güncelleme: ${rateBundle.updatedAt}`;
+
+      if (vault) {
+        const portfolio = computePortfolio();
+        recordDailySnapshot(portfolio);
+        await persistVault(false);
+        renderAll();
+      }
+      if (!silent) toast("Piyasa kurları güncellendi.", "success");
+    } catch {
+      if (!silent) toast("Kurlar alınamadı, son kayıtlı kurlar kullanılıyor.", "error");
+    } finally {
+      btn.classList.remove("spinning");
+    }
+  }
+
+  // =========================================================================
+  // Rendering: Ticker, Overview, Holdings, Charts
+  // =========================================================================
+
+  function renderAll() {
+    if (!vault) return;
+    const portfolio = computePortfolio();
+    renderTicker();
+    renderOverview(portfolio);
+    renderHoldings(portfolio);
+    renderDonutChart(portfolio);
+    renderGrowthChart(portfolio);
+    renderTransactionsTable();
+    renderMarketsTable();
+    updateConverter();
+    $("tx-count-badge").textContent = String((vault.transactions || []).length);
+  }
+
+  function renderTicker() {
+    const strip = $("ticker-strip");
+    const items = RateEngine.ASSETS.filter((a) => a.ticker);
+    strip.innerHTML = items
+      .map((a) => {
+        const q = rateBundle.rates[a.id] || { buying: 0, selling: 0, change: 0 };
+        const price = getPrice(a.id);
+        const ch = Number(q.change) || 0;
+        const cls = ch > 0 ? "up" : ch < 0 ? "down" : "flat";
+        const chText = ch !== 0 ? `${ch > 0 ? "+" : ""}%${fmtNum(ch, 2)}` : "%0,00";
+        return `
+          <div class="ticker-item">
+            <span class="ticker-label">${escapeHtml(a.short)}</span>
+            <span class="ticker-price">${fmtNum(price, 2)} ₺</span>
+            <span class="ticker-change ${cls}">${chText}</span>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  function renderOverview(p) {
+    const modeMap = {
+      buying: "Alış Kuru (Bozdurma)",
+      selling: "Satış Kuru",
+      mid: "Orta Kur",
+    };
+    $("price-mode-chip").textContent = modeMap[vault.settings.rateMode || "buying"];
+
+    $("total-wealth-value").textContent = fmtDisplayCurrency(p.totalValueTRY, false);
+
+    const usdRate = getPrice("USD") || 1;
+    const eurRate = getPrice("EUR") || 1;
+    const graRate = getPrice("GRA") || 1;
+
+    $("total-wealth-equivalents").innerHTML = `
+      <span>≈ $${fmtNum(p.totalValueTRY / usdRate, 2)}</span>
+      <span>•</span>
+      <span>≈ €${fmtNum(p.totalValueTRY / eurRate, 2)}</span>
+      <span>•</span>
+      <span>≈ ${fmtNum(p.totalValueTRY / graRate, 2)} gr Altın</span>
+    `;
+
+    $("metric-cost").textContent = fmtDisplayCurrency(p.totalCostTRY, false);
+    $("metric-asset-count").textContent = `${p.activeCount} aktif varlık`;
+
+    const unrealEl = $("metric-unrealized");
+    unrealEl.textContent = fmtDisplayCurrency(p.totalUnrealizedPL, true);
+    unrealEl.className = `metric-value mono masked-num ${p.totalUnrealizedPL >= 0 ? "val-pos" : "val-neg"}`;
+
+    const unrealPctEl = $("metric-unrealized-pct");
+    unrealPctEl.textContent = fmtPct(p.totalUnrealizedPct);
+    unrealPctEl.className = `metric-sub mono ${p.totalUnrealizedPL >= 0 ? "val-pos" : "val-neg"}`;
+
+    const realEl = $("metric-realized");
+    realEl.textContent = fmtDisplayCurrency(p.totalRealizedPL, true);
+    realEl.className = `metric-value mono masked-num ${p.totalRealizedPL >= 0 ? "val-pos" : "val-neg"}`;
+
+    const netEl = $("metric-total-pl");
+    netEl.textContent = fmtDisplayCurrency(p.totalNetPL, true);
+    netEl.className = `metric-value mono masked-num ${p.totalNetPL >= 0 ? "val-pos" : "val-neg"}`;
+
+    // Goal progress bar
+    const goalAmt = Number(vault.settings.goalAmountTRY) || 0;
+    const goalWrap = $("goal-bar-wrap");
+    if (goalAmt > 0) {
+      goalWrap.classList.remove("hidden");
+      const pct = Math.min(100, Math.max(0, (p.totalValueTRY / goalAmt) * 100));
+      $("goal-label-text").textContent = vault.settings.goalTitle || "Birikim Hedefi";
+      $("goal-progress-text").textContent = `${fmtTRY(p.totalValueTRY)} / ${fmtTRY(goalAmt)} (%${fmtNum(pct, 1)})`;
+      $("goal-fill").style.width = `${pct}%`;
+    } else {
+      goalWrap.classList.add("hidden");
+    }
+  }
+
+  function renderHoldings(p) {
+    const visibleRows = showZeroHoldings ? p.rows : p.rows.filter((r) => r.qty > 1e-8);
+    const hasAny = visibleRows.length > 0;
+
+    $("holdings-empty").classList.toggle("hidden", hasAny);
+    $("holdings-table-wrap").classList.toggle("hidden", !hasAny);
+    $("toggle-zero-holdings-btn").textContent = showZeroHoldings
+      ? "Sıfırlananları Gizle"
+      : "Sıfırlananları Göster";
+
+    if (!hasAny) return;
+
+    $("holdings-tbody").innerHTML = visibleRows
+      .map((r) => {
+        const plCls = r.unrealizedPL >= 0 ? "val-pos" : "val-neg";
+        return `
+          <tr>
+            <td>
+              <div class="asset-cell">
+                <span class="asset-dot" style="background:${r.asset.color}"></span>
+                <div>
+                  <div class="asset-name">${escapeHtml(r.asset.name)}</div>
+                  <div class="asset-code">${escapeHtml(r.asset.category)} • ${escapeHtml(r.asset.id)}</div>
+                </div>
+              </div>
+            </td>
+            <td class="num masked-num">${fmtQty(r.qty, r.asset.id)} ${escapeHtml(r.asset.unit)}</td>
+            <td class="num masked-num">${fmtTRY(r.avgCost)}</td>
+            <td class="num">${fmtTRY(r.livePrice)}</td>
+            <td class="num masked-num"><strong>${fmtDisplayCurrency(r.currentValue)}</strong></td>
+            <td class="num masked-num ${plCls}">
+              <div class="pl-stack">
+                <span>${fmtDisplayCurrency(r.unrealizedPL, true)}</span>
+                <span class="pl-pct">${fmtPct(r.unrealizedPct)}</span>
+              </div>
+            </td>
+            <td class="num">${fmtNum(r.sharePct, 1)}%</td>
+            <td class="num">
+              <div class="row-actions">
+                <button type="button" class="btn-table" data-quick-tx="buy" data-asset="${r.asset.id}">Al</button>
+                <button type="button" class="btn-table" data-quick-tx="sell" data-asset="${r.asset.id}">Sat</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  function renderDonutChart(p) {
+    const active = p.rows.filter((r) => r.currentValue > 0);
+    const donutEl = $("allocation-donut");
+    const legendEl = $("allocation-legend");
+
+    if (active.length === 0) {
+      donutEl.innerHTML = `
+        <svg viewBox="0 0 180 180" width="180" height="180">
+          <circle cx="90" cy="90" r="66" fill="none" stroke="var(--bg-subtle)" stroke-width="20"></circle>
+          <text x="90" y="94" text-anchor="middle" fill="var(--text-muted)" font-size="12">Veri yok</text>
+        </svg>
+      `;
+      legendEl.innerHTML = `<div class="muted-copy">Portföyünüze varlık eklediğinizde dağılım grafiği burada oluşur.</div>`;
+      return;
+    }
+
+    const r = 66;
+    const cx = 90;
+    const cy = 90;
+    const circ = 2 * Math.PI * r;
+    let offset = 0;
+
+    const slices = active
+      .map((item) => {
+        const frac = item.currentValue / p.totalValueTRY;
+        const len = Math.max(2, frac * circ);
+        const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${item.asset.color}" stroke-width="20" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"><title>${escapeHtml(item.asset.name)}: %${fmtNum(item.sharePct, 1)}</title></circle>`;
+        offset += len;
+        return seg;
+      })
+      .join("");
+
+    donutEl.innerHTML = `
+      <svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="Varlık Dağılım Grafiği">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--bg-subtle)" stroke-width="20"></circle>
+        ${slices}
+        <text x="90" y="86" text-anchor="middle" fill="var(--text-muted)" font-size="11">VARLIK</text>
+        <text x="90" y="106" text-anchor="middle" fill="var(--text)" font-size="20" font-weight="600" font-family="var(--font-mono)">${active.length}</text>
+      </svg>
+    `;
+
+    legendEl.innerHTML = active
+      .map(
+        (item) => `
+        <div class="legend-item">
+          <div class="legend-left">
+            <span class="asset-dot" style="background:${item.asset.color}"></span>
+            <span>${escapeHtml(item.asset.name)}</span>
+          </div>
+          <div class="legend-right masked-num">
+            <strong>%${fmtNum(item.sharePct, 1)}</strong> · ${fmtDisplayCurrency(item.currentValue)}
+          </div>
+        </div>
+      `
+      )
+      .join("");
+  }
+
+  function renderGrowthChart(p) {
+    const box = $("growth-chart");
+    const txs = [...(vault.transactions || [])].sort((a, b) => a.date.localeCompare(b.date));
+
+    // Build timeline points from transaction milestones + saved daily snapshots
+    const pointsMap = new Map();
+    let runningCost = 0;
+    const runningQty = {};
+
+    for (const tx of txs) {
+      const q = Number(tx.qty) || 0;
+      const pr = Number(tx.unitPrice) || 0;
+      if (!runningQty[tx.asset]) runningQty[tx.asset] = { qty: 0, cost: 0 };
+      const st = runningQty[tx.asset];
+
+      if (tx.type === "buy") {
+        st.cost += q * pr;
+        st.qty += q;
+      } else {
+        const avg = st.qty > 0 ? st.cost / st.qty : 0;
+        const removed = Math.min(q, st.qty) * avg;
+        st.qty = Math.max(0, st.qty - q);
+        st.cost = Math.max(0, st.cost - removed);
+      }
+
+      runningCost = Object.values(runningQty).reduce((acc, s) => acc + s.cost, 0);
+      // Approximate historical value at tx date using weighted cost + tx price mark
+      let estVal = 0;
+      for (const [aid, s] of Object.entries(runningQty)) {
+        if (s.qty <= 0) continue;
+        estVal += aid === tx.asset ? s.qty * pr : s.cost;
+      }
+      pointsMap.set(tx.date, { date: tx.date, costTRY: runningCost, valueTRY: estVal });
+    }
+
+    for (const snap of vault.snapshots || []) {
+      pointsMap.set(snap.date, snap);
+    }
+
+    if (p.totalValueTRY > 0 || p.totalCostTRY > 0) {
+      pointsMap.set(todayISO(), {
+        date: todayISO(),
+        costTRY: p.totalCostTRY,
+        valueTRY: p.totalValueTRY,
+      });
+    }
+
+    const points = [...pointsMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+
+    if (points.length === 0) {
+      box.innerHTML = `<div class="muted-copy" style="padding:48px 0;text-align:center;">İşlem eklendikçe birikim gelişim eğrisi burada görünecek.</div>`;
+      return;
+    }
+
+    // If only 1 point, duplicate gently so we draw a clean flat baseline
+    if (points.length === 1) {
+      points.unshift({ ...points[0], date: points[0].date });
+    }
+
+    const W = 560;
+    const H = 220;
+    const padL = 12;
+    const padR = 12;
+    const padT = 18;
+    const padB = 28;
+    const innerW = W - padL - padR;
+    const innerH = H - padT - padB;
+
+    const maxVal = Math.max(
+      1,
+      ...points.map((pt) => Math.max(pt.valueTRY || 0, pt.costTRY || 0))
+    ) * 1.1;
+
+    const xFor = (i) => padL + (i / Math.max(1, points.length - 1)) * innerW;
+    const yFor = (v) => padT + innerH - (Math.max(0, v) / maxVal) * innerH;
+
+    const valPath = points
+      .map((pt, i) => `${i === 0 ? "M" : "L"}${xFor(i).toFixed(1)},${yFor(pt.valueTRY).toFixed(1)}`)
+      .join(" ");
+    const costPath = points
+      .map((pt, i) => `${i === 0 ? "M" : "L"}${xFor(i).toFixed(1)},${yFor(pt.costTRY).toFixed(1)}`)
+      .join(" ");
+
+    const areaPath = `${valPath} L${xFor(points.length - 1).toFixed(1)},${(padT + innerH).toFixed(1)} L${xFor(0).toFixed(1)},${(padT + innerH).toFixed(1)} Z`;
+
+    const firstDate = points[0].date;
+    const lastDate = points[points.length - 1].date;
+    const lastPt = points[points.length - 1];
+
+    box.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="220" preserveAspectRatio="none" role="img" aria-label="Birikim Gelişim Grafiği">
+        <defs>
+          <linearGradient id="goldAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--gold)" stop-opacity="0.24" />
+            <stop offset="100%" stop-color="var(--gold)" stop-opacity="0.01" />
+          </linearGradient>
+        </defs>
+        <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="var(--border)" stroke-width="1" />
+        <line x1="${padL}" y1="${padT + innerH * 0.5}" x2="${W - padR}" y2="${padT + innerH * 0.5}" stroke="var(--border)" stroke-dasharray="3 4" stroke-width="1" />
+        <path d="${areaPath}" fill="url(#goldAreaGrad)" />
+        <path d="${costPath}" fill="none" stroke="var(--text-muted)" stroke-width="1.8" stroke-dasharray="5 4" />
+        <path d="${valPath}" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+        <circle cx="${xFor(points.length - 1).toFixed(1)}" cy="${yFor(lastPt.valueTRY).toFixed(1)}" r="4.5" fill="var(--gold)" />
+        <text x="${padL}" y="${H - 6}" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(firstDate)}</text>
+        <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(lastDate)}</text>
+      </svg>
+    `;
+  }
+
+  // =========================================================================
+  // Rendering: Transactions Ledger & Markets
+  // =========================================================================
+
+  function renderTransactionsTable() {
+    const query = ($("tx-search").value || "").trim().toLowerCase();
+    const assetFilter = $("tx-filter-asset").value || "ALL";
+    const typeFilter = $("tx-filter-type").value || "ALL";
+
+    const list = [...(vault.transactions || [])]
+      .sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date);
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      })
+      .filter((tx) => {
+        if (assetFilter !== "ALL" && tx.asset !== assetFilter) return false;
+        if (typeFilter !== "ALL" && tx.type !== typeFilter) return false;
+        if (query) {
+          const assetName = (RateEngine.ASSET_MAP[tx.asset]?.name || "").toLowerCase();
+          const hay = `${assetName} ${tx.asset} ${tx.location || ""} ${tx.note || ""} ${tx.date}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+    $("tx-empty").classList.toggle("hidden", list.length > 0);
+    $("tx-table-wrap").classList.toggle("hidden", list.length === 0);
+    if (list.length === 0) return;
+
+    $("tx-tbody").innerHTML = list
+      .map((tx) => {
+        const asset = RateEngine.ASSET_MAP[tx.asset] || { name: tx.asset, unit: "", color: "#888" };
+        const total = (Number(tx.qty) || 0) * (Number(tx.unitPrice) || 0);
+        const typeBadge =
+          tx.type === "buy"
+            ? `<span class="badge badge-buy">Alım</span>`
+            : `<span class="badge badge-sell">Satım</span>`;
+        const meta = [tx.location, tx.note].filter(Boolean).join(" • ") || "—";
+
+        return `
+          <tr>
+            <td class="mono">${escapeHtml(tx.date)}</td>
+            <td>${typeBadge}</td>
+            <td>
+              <div class="asset-cell">
+                <span class="asset-dot" style="background:${asset.color}"></span>
+                <span class="asset-name">${escapeHtml(asset.name)}</span>
+              </div>
+            </td>
+            <td class="num masked-num">${fmtQty(tx.qty, tx.asset)} ${escapeHtml(asset.unit)}</td>
+            <td class="num">${fmtTRY(tx.unitPrice)}</td>
+            <td class="num masked-num"><strong>${fmtTRY(total)}</strong></td>
+            <td style="color:var(--text-secondary);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(meta)}">${escapeHtml(meta)}</td>
+            <td class="num">
+              <button type="button" class="btn-table" data-edit-tx="${escapeHtml(tx.id)}">Düzenle</button>
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  function renderMarketsTable() {
+    const overrides = (vault && vault.settings && vault.settings.manualRates) || {};
+    const hasManual = Object.keys(overrides).some((k) => overrides[k] > 0);
+    $("reset-manual-rates-btn").classList.toggle("hidden", !hasManual);
+
+    $("markets-tbody").innerHTML = RateEngine.ASSETS.filter((a) => a.id !== "TRY")
+      .map((a) => {
+        const q = rateBundle.rates[a.id] || { buying: 0, selling: 0, change: 0 };
+        const ch = Number(q.change) || 0;
+        const chCls = ch > 0 ? "val-pos" : ch < 0 ? "val-neg" : "";
+        const manualVal = overrides[a.id] > 0 ? overrides[a.id] : "";
+
+        return `
+          <tr>
+            <td>
+              <div class="asset-cell">
+                <span class="asset-dot" style="background:${a.color}"></span>
+                <div>
+                  <div class="asset-name">${escapeHtml(a.name)}</div>
+                  <div class="asset-code">${escapeHtml(a.id)}</div>
+                </div>
+              </div>
+            </td>
+            <td class="num">${fmtTRY(q.buying)}</td>
+            <td class="num">${fmtTRY(q.selling)}</td>
+            <td class="num ${chCls}">${fmtPct(ch)}</td>
+            <td class="num">
+              <input
+                type="number"
+                step="any"
+                min="0"
+                class="manual-rate-input"
+                data-manual-rate="${a.id}"
+                value="${manualVal}"
+                placeholder="Otomatik"
+                aria-label="${escapeHtml(a.name)} özel kur"
+              />
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+  }
+
+  function populateAssetSelects() {
+    const optionsHtml = RateEngine.ASSETS.map(
+      (a) => `<option value="${a.id}">${escapeHtml(a.name)} (${escapeHtml(a.unit)})</option>`
+    ).join("");
+
+    $("tx-asset").innerHTML = optionsHtml;
+    $("tx-filter-asset").innerHTML = `<option value="ALL">Tüm Varlıklar</option>` + optionsHtml;
+    $("conv-from").innerHTML = optionsHtml;
+    $("conv-to").innerHTML = optionsHtml;
+
+    $("conv-from").value = "GRA";
+    $("conv-to").value = "TRY";
+  }
+
+  function updateConverter() {
+    const amount = Number($("conv-amount").value) || 0;
+    const fromId = $("conv-from").value || "GRA";
+    const toId = $("conv-to").value || "TRY";
+
+    const fromPrice = getPrice(fromId) || 1;
+    const toPrice = getPrice(toId) || 1;
+    const unitRatio = fromPrice / toPrice;
+    const result = amount * unitRatio;
+
+    const fromAsset = RateEngine.ASSET_MAP[fromId];
+    const toAsset = RateEngine.ASSET_MAP[toId];
+
+    $("conv-output").textContent = `${fmtNum(result, toId === "TRY" ? 2 : 4)} ${toAsset ? toAsset.unit : ""}`;
+    $("conv-unit-rate").textContent = `1 ${fromAsset ? fromAsset.short : fromId} = ${fmtNum(unitRatio, 4)} ${toAsset ? toAsset.short : toId}`;
+  }
+
+  // =========================================================================
+  // Transaction Modal
+  // =========================================================================
+
+  function setTxType(type) {
+    activeTxType = type;
+    document.querySelectorAll(".type-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.txType === type);
+    });
+  }
+
+  function updateTxPreview() {
+    const qty = Number($("tx-qty").value) || 0;
+    const price = Number($("tx-price").value) || 0;
+    $("tx-total-display").textContent = fmtTRY(qty * price);
+    const asset = RateEngine.ASSET_MAP[$("tx-asset").value];
+    $("tx-unit-hint").textContent = asset ? `(${asset.unit})` : "";
+  }
+
+  function openTxModal({ editId = "", defaultAsset = "GRA", defaultType = "buy" } = {}) {
+    $("tx-form-error").classList.add("hidden");
+    $("tx-edit-id").value = editId;
+
+    if (editId) {
+      const tx = (vault.transactions || []).find((t) => t.id === editId);
+      if (!tx) return;
+      $("tx-modal-title").textContent = "İşlemi Düzenle";
+      setTxType(tx.type);
+      $("tx-asset").value = tx.asset;
+      $("tx-date").value = tx.date;
+      $("tx-qty").value = tx.qty;
+      $("tx-price").value = tx.unitPrice;
+      $("tx-location").value = tx.location || "";
+      $("tx-note").value = tx.note || "";
+      $("tx-delete-btn").classList.remove("hidden");
+    } else {
+      $("tx-modal-title").textContent = "Yeni Alım / Satım Ekle";
+      setTxType(defaultType);
+      $("tx-asset").value = defaultAsset;
+      $("tx-date").value = todayISO();
+      $("tx-qty").value = "";
+      const live = getPrice(defaultAsset);
+      $("tx-price").value = live > 0 ? Number(live.toFixed(2)) : "";
+      $("tx-location").value = "";
+      $("tx-note").value = "";
+      $("tx-delete-btn").classList.add("hidden");
+    }
+
+    updateTxPreview();
+    $("tx-modal").classList.remove("hidden");
+    setTimeout(() => $("tx-qty").focus(), 40);
+  }
+
+  function closeTxModal() {
+    $("tx-modal").classList.add("hidden");
+  }
+
+  // =========================================================================
+  // Settings, Backup & Export
+  // =========================================================================
+
+  function loadSettingsToForm() {
+    const s = vault.settings || {};
+    $("pref-rate-mode").value = s.rateMode || "buying";
+    $("pref-autolock").value = String(s.autoLockMinutes ?? 15);
+    $("pref-goal-title").value = s.goalTitle || "";
+    $("pref-goal-amount").value = s.goalAmountTRY > 0 ? s.goalAmountTRY : "";
+    $("gist-token-input").value = s.gistToken || "";
+    $("gist-id-input").value = s.gistId || VaultCrypto.getSavedGistId() || "";
+  }
+
+  function downloadFile(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportCSV() {
+    const headers = ["Tarih", "Islem", "Varlik", "Miktar", "Birim_Fiyat_TRY", "Toplam_TRY", "Yer", "Not"];
+    const rows = (vault.transactions || []).map((tx) => {
+      const total = ((Number(tx.qty) || 0) * (Number(tx.unitPrice) || 0)).toFixed(2);
+      const cells = [
+        tx.date,
+        tx.type === "buy" ? "Alim" : "Satim",
+        tx.asset,
+        tx.qty,
+        tx.unitPrice,
+        total,
+        tx.location || "",
+        tx.note || "",
+      ];
+      return cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",");
+    });
+    const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+    downloadFile(csv, `birikim-kasasi-islemler-${todayISO()}.csv`, "text/csv;charset=utf-8");
+    toast("CSV işlem listesi indirildi.", "success");
+  }
+
+  async function importEncryptedFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const envelope = JSON.parse(text);
+      if (!envelope || !envelope.ct || !envelope.salt || !envelope.iv) {
+        throw new Error("Geçerli bir .kasa şifreli yedek dosyası değil.");
+      }
+      VaultCrypto.saveLocalEnvelope(envelope);
+      toast("Şifreli yedek yüklendi! Şimdi kasa şifrenizle açabilirsiniz.", "success");
+      if (vault) {
+        lockVault();
+      } else {
+        showAuthView("unlock");
+      }
+    } catch (err) {
+      toast(err.message || "Dosya okunamadı.", "error");
+    }
+  }
+
+  // =========================================================================
+  // Theme Handling
+  // =========================================================================
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    localStorage.setItem(THEME_KEY, theme);
+    $("theme-icon-sun").classList.toggle("hidden", theme === "light");
+    $("theme-icon-moon").classList.toggle("hidden", theme !== "light");
+  }
+
+  // =========================================================================
+  // Event Binding & Boot
+  // =========================================================================
+
+  function bindEvents() {
+    // Password visibility toggle buttons
+    document.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const input = $(btn.dataset.togglePw);
+        const isPw = input.type === "password";
+        input.type = isPw ? "text" : "password";
+        btn.textContent = isPw ? "Gizle" : "Göster";
+      });
+    });
+
+    $("setup-password").addEventListener("input", (e) => {
+      evaluatePasswordStrength(e.target.value);
+    });
+
+    // Setup Vault Form
+    $("setup-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = $("setup-password").value;
+      const pw2 = $("setup-password-confirm").value;
+      const errEl = $("setup-error");
+      errEl.classList.add("hidden");
+
+      if (pw.length < 6) {
+        errEl.textContent = "Şifre en az 6 karakter olmalıdır.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      if (pw !== pw2) {
+        errEl.textContent = "Girilen şifreler birbiriyle eşleşmiyor.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      const btn = $("setup-submit-btn");
+      btn.disabled = true;
+      btn.textContent = "Şifreleniyor…";
+
+      try {
+        vault = createEmptyVault();
+        if ($("setup-sample-data").checked) {
+          vault.transactions = createSampleTransactions();
+        }
+        sessionPassword = pw;
+        await persistVault(false);
+        toast("Kasanız AES-256 ile oluşturuldu ve kilitlendi.", "success");
+        await enterUnlockedApp();
+      } catch (err) {
+        errEl.textContent = err.message || "Kasa oluşturulamadı.";
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Kasayı Oluştur ve Kilitle";
+      }
+    });
+
+    // Unlock Vault Form
+    $("unlock-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = $("unlock-password").value;
+      const errEl = $("unlock-error");
+      errEl.classList.add("hidden");
+
+      const btn = $("unlock-submit-btn");
+      btn.disabled = true;
+      btn.textContent = "Kasa Açılıyor…";
+
+      try {
+        const envelope = VaultCrypto.loadLocalEnvelope();
+        const decrypted = await VaultCrypto.decryptVault(envelope, pw);
+        vault = {
+          ...createEmptyVault(),
+          ...decrypted,
+          settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
+        };
+        sessionPassword = pw;
+        $("unlock-password").value = "";
+        await enterUnlockedApp();
+      } catch (err) {
+        errEl.textContent = err.message || "Şifre hatalı.";
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Kasayı Aç";
+      }
+    });
+
+    // Auth Restore / Reset buttons
+    $("auth-restore-file-btn").addEventListener("click", () => $("auth-file-input").click());
+    $("unlock-restore-file-btn").addEventListener("click", () => $("auth-file-input").click());
+    $("auth-file-input").addEventListener("change", (e) => {
+      importEncryptedFile(e.target.files[0]);
+      e.target.value = "";
+    });
+
+    $("auth-restore-gist-btn").addEventListener("click", () => {
+      $("restore-gist-id").value = VaultCrypto.getSavedGistId();
+      showAuthView("gist");
+    });
+    $("unlock-gist-sync-btn").addEventListener("click", () => {
+      $("restore-gist-id").value = VaultCrypto.getSavedGistId();
+      showAuthView("gist");
+    });
+    $("restore-gist-back-btn").addEventListener("click", () => {
+      showAuthView(VaultCrypto.hasLocalVault() ? "unlock" : "setup");
+    });
+
+    $("gist-restore-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("restore-gist-error");
+      errEl.classList.add("hidden");
+      const btn = $("restore-gist-submit-btn");
+      btn.disabled = true;
+      btn.textContent = "İndiriliyor…";
+      try {
+        const env = await VaultCrypto.pullFromGist(
+          $("restore-gist-token").value,
+          $("restore-gist-id").value
+        );
+        VaultCrypto.saveLocalEnvelope(env);
+        toast("Gizli Gist yedeği indirildi! Şimdi kasa şifrenizle açın.", "success");
+        showAuthView("unlock");
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Kasayı İndir";
+      }
+    });
+
+    $("unlock-reset-btn").addEventListener("click", () => {
+      const ok = window.confirm(
+        "Bu tarayıcıdaki şifreli kasa verileri kalıcı olarak silinecek. Yedeğiniz yoksa veriler kurtarılamaz. Devam edilsin mi?"
+      );
+      if (!ok) return;
+      VaultCrypto.clearLocalVault();
+      showAuthView("setup");
+      toast("Kasa sıfırlandı.", "info");
+    });
+
+    // Topbar controls
+    document.querySelectorAll("[data-display-cur]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        displayCurrency = btn.dataset.displayCur;
+        document.querySelectorAll("[data-display-cur]").forEach((b) =>
+          b.classList.toggle("active", b === btn)
+        );
+        renderAll();
+      });
+    });
+
+    $("refresh-rates-btn").addEventListener("click", () => refreshRates(false));
+    $("markets-refresh-btn").addEventListener("click", () => refreshRates(false));
+
+    $("privacy-toggle-btn").addEventListener("click", () => {
+      const on = document.body.classList.toggle("privacy-mode");
+      $("privacy-icon-show").classList.toggle("hidden", on);
+      $("privacy-icon-hide").classList.toggle("hidden", !on);
+      toast(on ? "Gizlilik modu açık (tutarlar gizlendi)." : "Gizlilik modu kapalı.", "info");
+    });
+
+    $("theme-toggle-btn").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+
+    $("lock-vault-btn").addEventListener("click", () => lockVault("Kasa kilitlendi."));
+
+    // Navigation Tabs
+    document.querySelectorAll(".nav-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const target = tab.dataset.tab;
+        document.querySelectorAll(".nav-tab").forEach((t) =>
+          t.classList.toggle("active", t === tab)
+        );
+        document.querySelectorAll(".tab-panel").forEach((panel) =>
+          panel.classList.toggle("active", panel.id === `tab-${target}`)
+        );
+      });
+    });
+
+    // Open Transaction Modal triggers
+    $("open-tx-modal-btn").addEventListener("click", () => openTxModal());
+    $("add-tx-from-holdings-btn").addEventListener("click", () => openTxModal());
+    $("empty-add-btn").addEventListener("click", () => openTxModal());
+    $("add-tx-from-ledger-btn").addEventListener("click", () => openTxModal());
+
+    $("toggle-zero-holdings-btn").addEventListener("click", () => {
+      showZeroHoldings = !showZeroHoldings;
+      renderAll();
+    });
+
+    // Delegate Quick Buy/Sell from Holdings Table
+    $("holdings-tbody").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-quick-tx]");
+      if (!btn) return;
+      openTxModal({ defaultType: btn.dataset.quickTx, defaultAsset: btn.dataset.asset });
+    });
+
+    // Delegate Edit from Transactions Table
+    $("tx-tbody").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-edit-tx]");
+      if (!btn) return;
+      openTxModal({ editId: btn.dataset.editTx });
+    });
+
+    // Transaction Modal Events
+    $("tx-modal-close").addEventListener("click", closeTxModal);
+    $("tx-cancel-btn").addEventListener("click", closeTxModal);
+    $("tx-modal").addEventListener("click", (e) => {
+      if (e.target === $("tx-modal")) closeTxModal();
+    });
+
+    document.querySelectorAll(".type-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setTxType(btn.dataset.txType));
+    });
+
+    $("tx-asset").addEventListener("change", () => {
+      if (!$("tx-edit-id").value) {
+        const live = getPrice($("tx-asset").value);
+        if (live > 0) $("tx-price").value = Number(live.toFixed(2));
+      }
+      updateTxPreview();
+    });
+
+    $("tx-fill-live-btn").addEventListener("click", () => {
+      const live = getPrice($("tx-asset").value);
+      if (live > 0) {
+        $("tx-price").value = Number(live.toFixed(2));
+        updateTxPreview();
+      }
+    });
+
+    $("tx-qty").addEventListener("input", updateTxPreview);
+    $("tx-price").addEventListener("input", updateTxPreview);
+
+    $("tx-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("tx-form-error");
+      errEl.classList.add("hidden");
+
+      const qty = Number($("tx-qty").value);
+      const unitPrice = Number($("tx-price").value);
+      const date = $("tx-date").value;
+      const asset = $("tx-asset").value;
+
+      if (!(qty > 0) || !(unitPrice >= 0) || !date) {
+        errEl.textContent = "Lütfen geçerli miktar, fiyat ve tarih girin.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      const editId = $("tx-edit-id").value;
+      const entry = {
+        id: editId || uid(),
+        type: activeTxType,
+        asset,
+        qty,
+        unitPrice,
+        date,
+        location: $("tx-location").value.trim(),
+        note: $("tx-note").value.trim(),
+        createdAt: Date.now(),
+      };
+
+      if (editId) {
+        const idx = vault.transactions.findIndex((t) => t.id === editId);
+        if (idx >= 0) {
+          entry.createdAt = vault.transactions[idx].createdAt || Date.now();
+          vault.transactions[idx] = entry;
+        }
+      } else {
+        vault.transactions.push(entry);
+      }
+
+      const portfolio = computePortfolio();
+      recordDailySnapshot(portfolio);
+      await persistVault(Boolean(vault.settings.gistToken));
+      renderAll();
+      closeTxModal();
+      toast(editId ? "İşlem güncellendi." : "İşlem şifreli kasaya kaydedildi.", "success");
+    });
+
+    $("tx-delete-btn").addEventListener("click", async () => {
+      const editId = $("tx-edit-id").value;
+      if (!editId) return;
+      if (!window.confirm("Bu işlemi silmek istediğinize emin misiniz?")) return;
+      vault.transactions = vault.transactions.filter((t) => t.id !== editId);
+      await persistVault(Boolean(vault.settings.gistToken));
+      renderAll();
+      closeTxModal();
+      toast("İşlem silindi.", "info");
+    });
+
+    // Filters & CSV
+    $("tx-search").addEventListener("input", renderTransactionsTable);
+    $("tx-filter-asset").addEventListener("change", renderTransactionsTable);
+    $("tx-filter-type").addEventListener("change", renderTransactionsTable);
+    $("export-csv-btn").addEventListener("click", exportCSV);
+
+    // Markets manual override
+    $("markets-tbody").addEventListener("change", async (e) => {
+      const input = e.target.closest("[data-manual-rate]");
+      if (!input || !vault) return;
+      const id = input.dataset.manualRate;
+      const val = Number(input.value);
+      vault.settings.manualRates = vault.settings.manualRates || {};
+      if (val > 0) {
+        vault.settings.manualRates[id] = val;
+      } else {
+        delete vault.settings.manualRates[id];
+      }
+      await persistVault(false);
+      renderAll();
+      toast("Özel kur güncellendi.", "info");
+    });
+
+    $("reset-manual-rates-btn").addEventListener("click", async () => {
+      vault.settings.manualRates = {};
+      await persistVault(false);
+      renderAll();
+      toast("Tüm manuel kurlar sıfırlandı, canlı kurlar aktif.", "success");
+    });
+
+    // Converter
+    $("conv-amount").addEventListener("input", updateConverter);
+    $("conv-from").addEventListener("change", updateConverter);
+    $("conv-to").addEventListener("change", updateConverter);
+    $("conv-swap-btn").addEventListener("click", () => {
+      const tmp = $("conv-from").value;
+      $("conv-from").value = $("conv-to").value;
+      $("conv-to").value = tmp;
+      updateConverter();
+    });
+
+    // Settings: Preferences
+    $("preferences-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      vault.settings.rateMode = $("pref-rate-mode").value;
+      vault.settings.autoLockMinutes = Number($("pref-autolock").value);
+      vault.settings.goalTitle = $("pref-goal-title").value.trim();
+      vault.settings.goalAmountTRY = Number($("pref-goal-amount").value) || 0;
+      await persistVault(Boolean(vault.settings.gistToken));
+      resetAutoLockTimer();
+      renderAll();
+      toast("Tercihler kaydedildi.", "success");
+    });
+
+    // Settings: Encrypted Backup Download / Upload
+    $("download-backup-btn").addEventListener("click", async () => {
+      const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
+      downloadFile(
+        JSON.stringify(envelope, null, 2),
+        `birikim-kasasi-yedek-${todayISO()}.kasa.json`,
+        "application/json"
+      );
+      toast("AES-256 şifreli yedek dosyası indirildi.", "success");
+    });
+
+    $("upload-backup-btn").addEventListener("click", () => $("settings-file-input").click());
+    $("settings-file-input").addEventListener("change", (e) => {
+      importEncryptedFile(e.target.files[0]);
+      e.target.value = "";
+    });
+
+    // Settings: GitHub Gist Sync
+    $("gist-settings-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const token = $("gist-token-input").value.trim();
+      const gistId = $("gist-id-input").value.trim();
+      if (!token) {
+        toast("Lütfen gist izinli GitHub token girin.", "error");
+        return;
+      }
+      vault.settings.gistToken = token;
+      vault.settings.gistId = gistId;
+      await persistVault(true);
+      toast("Şifreli kasa gizli GitHub Gist'e eşitlendi!", "success");
+    });
+
+    $("gist-pull-btn").addEventListener("click", async () => {
+      const token = $("gist-token-input").value.trim();
+      const gistId = $("gist-id-input").value.trim();
+      if (!token || !gistId) {
+        toast("Gist'ten çekmek için Token ve Gist ID girin.", "error");
+        return;
+      }
+      try {
+        const envelope = await VaultCrypto.pullFromGist(token, gistId);
+        const decrypted = await VaultCrypto.decryptVault(envelope, sessionPassword);
+        vault = {
+          ...createEmptyVault(),
+          ...decrypted,
+          settings: {
+            ...createEmptyVault().settings,
+            ...(decrypted.settings || {}),
+            gistToken: token,
+            gistId,
+          },
+        };
+        VaultCrypto.saveLocalEnvelope(envelope);
+        loadSettingsToForm();
+        renderAll();
+        toast("Gizli Gist'teki güncel veriler yüklendi.", "success");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+
+    // Settings: Change Master Password
+    $("change-pw-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const cur = $("current-pw-input").value;
+      const next = $("new-pw-input").value;
+      const next2 = $("new-pw-confirm-input").value;
+
+      if (cur !== sessionPassword) {
+        toast("Mevcut şifreniz hatalı.", "error");
+        return;
+      }
+      if (next.length < 6) {
+        toast("Yeni şifre en az 6 karakter olmalıdır.", "error");
+        return;
+      }
+      if (next !== next2) {
+        toast("Yeni şifreler eşleşmiyor.", "error");
+        return;
+      }
+
+      sessionPassword = next;
+      await persistVault(Boolean(vault.settings.gistToken));
+      $("current-pw-input").value = "";
+      $("new-pw-input").value = "";
+      $("new-pw-confirm-input").value = "";
+      toast("Ana kasa şifreniz güncellendi ve tüm veriler yeniden şifrelendi.", "success");
+    });
+
+    // Danger Zone Wipe
+    $("danger-wipe-btn").addEventListener("click", () => {
+      if (
+        !window.confirm(
+          "DİKKAT: Bu cihazdaki tüm şifreli birikim verileri kalıcı olarak silinecek! Emin misiniz?"
+        )
+      ) {
+        return;
+      }
+      VaultCrypto.clearLocalVault();
+      lockVault();
+      showAuthView("setup");
+      toast("Kasa verileri bu cihazdan silindi.", "info");
+    });
+
+    // Activity listeners for auto-lock
+    ["click", "keydown", "pointerdown"].forEach((evt) => {
+      window.addEventListener(evt, () => {
+        if (vault) resetAutoLockTimer();
+      }, { passive: true });
+    });
+
+    // ESC closes modal
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("tx-modal").classList.contains("hidden")) {
+        closeTxModal();
+      }
+    });
+  }
+
+  function init() {
+    const savedTheme = localStorage.getItem(THEME_KEY) || "dark";
+    applyTheme(savedTheme);
+    bindEvents();
+
+    if (VaultCrypto.hasLocalVault()) {
+      showAuthView("unlock");
+      setTimeout(() => $("unlock-password").focus(), 40);
+    } else {
+      showAuthView("setup");
+      setTimeout(() => $("setup-password").focus(), 40);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();
