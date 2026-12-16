@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=20261216b" />
+  <link rel="stylesheet" href="./style.css?v=20261216c" />
 </head>
 <body>
 
@@ -324,16 +324,17 @@
           </div>
 
           <div class="surface section-card">
-            <div class="section-header">
+            <div class="section-header" style="margin-bottom:12px;">
               <div>
                 <h2>Birikim Gelişimi</h2>
-                <p class="section-desc">Zaman içi toplam maliyet ve kasa değeri seyri</p>
+                <p class="section-desc" id="growth-chart-meta">Zaman içi toplam maliyet ve kasa değeri seyri</p>
               </div>
               <div class="chart-legend-inline">
-                <span><i class="legend-dot dot-gold"></i>Portföy Değeri</span>
-                <span><i class="legend-dot dot-muted"></i>Yatırılan Maliyet</span>
+                <span><i class="legend-dot" id="growth-legend-dot" style="background:var(--gold)"></i>Değer</span>
+                <span><i class="legend-dot dot-muted"></i>Maliyet</span>
               </div>
             </div>
+            <div id="growth-chart-filters" class="chart-filter-pills" role="tablist" aria-label="Grafik varlık filtresi"></div>
             <div id="growth-chart" class="growth-chart-box"></div>
           </div>
         </div>
@@ -748,9 +749,9 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="./crypto.js?v=20261216b"></script>
-  <script src="./rates.js?v=20261216b"></script>
-  <script src="./importer.js?v=20261216b"></script>
-  <script src="./app.js?v=20261216b"></script>
+  <script src="./crypto.js?v=20261216c"></script>
+  <script src="./rates.js?v=20261216c"></script>
+  <script src="./importer.js?v=20261216c"></script>
+  <script src="./app.js?v=20261216c"></script>
 </body>
 </html>

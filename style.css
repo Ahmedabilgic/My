@@ -1187,6 +1187,20 @@ button, input, select {
   gap: 8px;
   font-size: 12.5px;
   min-width: 0;
+  padding: 5px 7px;
+  margin: -3px -7px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.legend-item:hover {
+  background: var(--bg-subtle);
+}
+
+.legend-item.active {
+  background: var(--bg-subtle);
+  outline: 1px solid var(--border-strong);
 }
 
 .legend-left {
@@ -1197,7 +1211,22 @@ button, input, select {
   flex: 1 1 auto;
 }
 
-.legend-left span {
+.legend-text-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.legend-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.legend-sub {
+  font-size: 11px;
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1229,6 +1258,48 @@ button, input, select {
 
 .dot-gold { background: var(--gold); }
 .dot-muted { background: var(--text-muted); }
+
+.chart-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.chart-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.chart-pill:hover {
+  color: var(--text);
+  background: var(--bg-subtle);
+}
+
+.chart-pill.active {
+  background: var(--bg-subtle);
+  color: var(--text);
+  border-color: var(--pill-accent, var(--gold));
+  font-weight: 600;
+}
+
+.chart-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
 
 .growth-chart-box {
   width: 100%;

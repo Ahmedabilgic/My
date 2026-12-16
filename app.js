@@ -18,9 +18,18 @@
     source: "Yükleniyor…",
     status: "fallback",
   };
+  const PHYSICAL_GOLD_IDS = new Set([
+    "CEYREKALTIN",
+    "YARIMALTIN",
+    "TAMALTIN",
+    "CUMHURIYETALTINI",
+    "BILEZIK22",
+  ]);
+
   let displayCurrency = "TRY";
   let showZeroHoldings = false;
   let activeTxType = "buy";
+  let activeChartFilter = "ALL";
   let rateTimer = null;
   let autoLockTimer = null;
 
@@ -698,6 +707,13 @@
       .join("");
   }
 
+  function fmtCompactTRY(val) {
+    const abs = Math.abs(Number(val) || 0);
+    if (abs >= 1_000_000) return `${fmtNum(val / 1_000_000, 2)} Mn ₺`;
+    if (abs >= 1_000) return `${fmtNum(val / 1_000, 0)} B ₺`;
+    return `${fmtNum(val, 0)} ₺`;
+  }
+
   function renderDonutChart(p) {
     const active = p.rows.filter((r) => r.currentValue > 0);
     const donutEl = $("allocation-donut");
@@ -714,17 +730,52 @@
       return;
     }
 
+    // Group physical gold coins (Çeyrek, Yarım, Tam, Cumhuriyet, 22 Ayar) together; keep Gram Altın separate
+    const groups = [];
+    let physVal = 0;
+    const physNames = [];
+
+    for (const item of active) {
+      if (PHYSICAL_GOLD_IDS.has(item.asset.id)) {
+        physVal += item.currentValue;
+        physNames.push(item.asset.short);
+      } else {
+        groups.push({
+          key: item.asset.id,
+          label: item.asset.name,
+          sub: "",
+          color: item.asset.color,
+          value: item.currentValue,
+        });
+      }
+    }
+
+    if (physVal > 0) {
+      groups.push({
+        key: "PHYSICAL_GOLD",
+        label: "Fiziki Altınlar",
+        sub: physNames.join(" · "),
+        color: "#C87D32",
+        value: physVal,
+      });
+    }
+
+    groups.sort((a, b) => b.value - a.value);
+    groups.forEach((g) => {
+      g.sharePct = p.totalValueTRY > 0 ? (g.value / p.totalValueTRY) * 100 : 0;
+    });
+
     const r = 66;
     const cx = 90;
     const cy = 90;
     const circ = 2 * Math.PI * r;
     let offset = 0;
 
-    const slices = active
-      .map((item) => {
-        const frac = item.currentValue / p.totalValueTRY;
+    const slices = groups
+      .map((g) => {
+        const frac = g.value / p.totalValueTRY;
         const len = Math.max(2, frac * circ);
-        const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${item.asset.color}" stroke-width="20" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"><title>${escapeHtml(item.asset.name)}: %${fmtNum(item.sharePct, 1)}</title></circle>`;
+        const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${g.color}" stroke-width="20" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"><title>${escapeHtml(g.label)}: %${fmtNum(g.sharePct, 1)}</title></circle>`;
         offset += len;
         return seg;
       })
@@ -734,21 +785,24 @@
       <svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="Varlık Dağılım Grafiği">
         <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--bg-subtle)" stroke-width="20"></circle>
         ${slices}
-        <text x="90" y="86" text-anchor="middle" fill="var(--text-muted)" font-size="11">VARLIK</text>
-        <text x="90" y="106" text-anchor="middle" fill="var(--text)" font-size="20" font-weight="600" font-family="var(--font-mono)">${active.length}</text>
+        <text x="90" y="86" text-anchor="middle" fill="var(--text-muted)" font-size="11">GRUP</text>
+        <text x="90" y="106" text-anchor="middle" fill="var(--text)" font-size="20" font-weight="600" font-family="var(--font-mono)">${groups.length}</text>
       </svg>
     `;
 
-    legendEl.innerHTML = active
+    legendEl.innerHTML = groups
       .map(
-        (item) => `
-        <div class="legend-item">
+        (g) => `
+        <div class="legend-item ${activeChartFilter === g.key ? "active" : ""}" data-chart-filter="${g.key}" title="Grafikte ${escapeHtml(g.label)} filtresini göster">
           <div class="legend-left">
-            <span class="asset-dot" style="background:${item.asset.color}"></span>
-            <span>${escapeHtml(item.asset.name)}</span>
+            <span class="asset-dot" style="background:${g.color}"></span>
+            <div class="legend-text-wrap">
+              <span class="legend-title">${escapeHtml(g.label)}</span>
+              ${g.sub ? `<span class="legend-sub">${escapeHtml(g.sub)}</span>` : ""}
+            </div>
           </div>
           <div class="legend-right masked-num">
-            <strong>%${fmtNum(item.sharePct, 1)}</strong> · ${fmtDisplayCurrency(item.currentValue)}
+            <strong>%${fmtNum(g.sharePct, 1)}</strong> · ${fmtDisplayCurrency(g.value)}
           </div>
         </div>
       `
@@ -756,20 +810,120 @@
       .join("");
   }
 
+  function getChartFilterDefs(txs) {
+    const presentIds = new Set(txs.map((t) => t.asset));
+    const hasGram = presentIds.has("GRA");
+    const hasPhys = [...presentIds].some((id) => PHYSICAL_GOLD_IDS.has(id));
+
+    const defs = [{ id: "ALL", label: "Tümü", color: "var(--gold)", match: () => true }];
+
+    if (hasGram) {
+      defs.push({ id: "GRA", label: "Gram Altın", color: "#E0B83C", match: (id) => id === "GRA" });
+    }
+    if (hasPhys) {
+      defs.push({
+        id: "PHYSICAL_GOLD",
+        label: "Fiziki Altınlar",
+        color: "#C87D32",
+        match: (id) => PHYSICAL_GOLD_IDS.has(id),
+      });
+    }
+    if (hasGram && hasPhys) {
+      defs.push({
+        id: "ALL_GOLD",
+        label: "Tüm Altın",
+        color: "#D4AF37",
+        match: (id) => id === "GRA" || PHYSICAL_GOLD_IDS.has(id),
+      });
+    }
+
+    const otherOrder = [
+      { id: "USD", label: "Dolar" },
+      { id: "EUR", label: "Euro" },
+      { id: "GBP", label: "Sterlin" },
+      { id: "CHF", label: "Frank" },
+      { id: "GUMUS", label: "Gümüş" },
+      { id: "TRY", label: "TL Nakit" },
+    ];
+    for (const o of otherOrder) {
+      if (presentIds.has(o.id)) {
+        const asset = RateEngine.ASSET_MAP[o.id];
+        defs.push({
+          id: o.id,
+          label: o.label,
+          color: asset ? asset.color : "var(--gold)",
+          match: (id) => id === o.id,
+        });
+      }
+    }
+    return defs;
+  }
+
   function renderGrowthChart(p) {
     const box = $("growth-chart");
-    const txs = [...(vault.transactions || [])].sort((a, b) => a.date.localeCompare(b.date));
+    const filtersEl = $("growth-chart-filters");
+    const metaEl = $("growth-chart-meta");
+    const dotEl = $("growth-legend-dot");
 
-    // Build timeline points from transaction milestones + saved daily snapshots
+    const allTxs = [...(vault.transactions || [])].sort((a, b) => {
+      if (a.date !== b.date) return a.date.localeCompare(b.date);
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    const filterDefs = getChartFilterDefs(allTxs);
+    if (!filterDefs.some((d) => d.id === activeChartFilter)) {
+      activeChartFilter = "ALL";
+    }
+    const currentDef = filterDefs.find((d) => d.id === activeChartFilter) || filterDefs[0];
+
+    // Render filter pills
+    filtersEl.innerHTML = filterDefs
+      .map(
+        (d) => `
+        <button
+          type="button"
+          class="chart-pill ${d.id === activeChartFilter ? "active" : ""}"
+          data-chart-filter="${d.id}"
+          style="--pill-accent:${d.color}"
+          role="tab"
+          aria-selected="${d.id === activeChartFilter}"
+        >
+          <span class="chart-pill-dot" style="background:${d.color}"></span>
+          <span>${escapeHtml(d.label)}</span>
+        </button>
+      `
+      )
+      .join("");
+
+    if (dotEl) dotEl.style.background = currentDef.color;
+
+    const filteredTxs = allTxs.filter((tx) => currentDef.match(tx.asset));
+
+    // Compute current total value & cost for the selected filter
+    const filteredRows = p.rows.filter((r) => currentDef.match(r.asset.id));
+    const filteredValTRY = filteredRows.reduce((s, r) => s + r.currentValue, 0);
+    const filteredCostTRY = filteredRows.reduce((s, r) => s + r.costBasis, 0);
+
+    if (metaEl) {
+      if (filteredTxs.length === 0) {
+        metaEl.textContent = "Zaman içi toplam maliyet ve kasa değeri seyri";
+      } else {
+        const pl = filteredValTRY - filteredCostTRY;
+        const pct = filteredCostTRY > 0 ? (pl / filteredCostTRY) * 100 : 0;
+        metaEl.textContent = `${currentDef.label}: ${fmtDisplayCurrency(filteredValTRY)} · Maliyet: ${fmtDisplayCurrency(filteredCostTRY)} (${fmtPct(pct)})`;
+      }
+    }
+
+    // Build timeline points for selected filter
     const pointsMap = new Map();
-    let runningCost = 0;
     const runningQty = {};
 
-    for (const tx of txs) {
+    for (const tx of filteredTxs) {
       const q = Number(tx.qty) || 0;
       const pr = Number(tx.unitPrice) || 0;
-      if (!runningQty[tx.asset]) runningQty[tx.asset] = { qty: 0, cost: 0 };
+      if (!runningQty[tx.asset]) runningQty[tx.asset] = { qty: 0, cost: 0, lastPrice: pr };
       const st = runningQty[tx.asset];
+      st.lastPrice = pr;
 
       if (tx.type === "buy") {
         st.cost += q * pr;
@@ -781,25 +935,26 @@
         st.cost = Math.max(0, st.cost - removed);
       }
 
-      runningCost = Object.values(runningQty).reduce((acc, s) => acc + s.cost, 0);
-      // Approximate historical value at tx date using weighted cost + tx price mark
+      const runningCost = Object.values(runningQty).reduce((acc, s) => acc + s.cost, 0);
       let estVal = 0;
-      for (const [aid, s] of Object.entries(runningQty)) {
+      for (const s of Object.values(runningQty)) {
         if (s.qty <= 0) continue;
-        estVal += aid === tx.asset ? s.qty * pr : s.cost;
+        estVal += s.qty * s.lastPrice;
       }
       pointsMap.set(tx.date, { date: tx.date, costTRY: runningCost, valueTRY: estVal });
     }
 
-    for (const snap of vault.snapshots || []) {
-      pointsMap.set(snap.date, snap);
+    if (activeChartFilter === "ALL") {
+      for (const snap of vault.snapshots || []) {
+        pointsMap.set(snap.date, snap);
+      }
     }
 
-    if (p.totalValueTRY > 0 || p.totalCostTRY > 0) {
+    if (filteredValTRY > 0 || filteredCostTRY > 0) {
       pointsMap.set(todayISO(), {
         date: todayISO(),
-        costTRY: p.totalCostTRY,
-        valueTRY: p.totalValueTRY,
+        costTRY: filteredCostTRY,
+        valueTRY: filteredValTRY,
       });
     }
 
@@ -810,24 +965,22 @@
       return;
     }
 
-    // If only 1 point, duplicate gently so we draw a clean flat baseline
-    if (points.length === 1) {
+    const singleDay = points.length === 1;
+    if (singleDay) {
       points.unshift({ ...points[0], date: points[0].date });
     }
 
     const W = 560;
-    const H = 220;
+    const H = 210;
     const padL = 12;
     const padR = 12;
-    const padT = 18;
-    const padB = 28;
+    const padT = 22;
+    const padB = 26;
     const innerW = W - padL - padR;
     const innerH = H - padT - padB;
 
-    const maxVal = Math.max(
-      1,
-      ...points.map((pt) => Math.max(pt.valueTRY || 0, pt.costTRY || 0))
-    ) * 1.1;
+    const maxVal =
+      Math.max(1, ...points.map((pt) => Math.max(pt.valueTRY || 0, pt.costTRY || 0))) * 1.12;
 
     const xFor = (i) => padL + (i / Math.max(1, points.length - 1)) * innerW;
     const yFor = (v) => padT + innerH - (Math.max(0, v) / maxVal) * innerH;
@@ -844,23 +997,28 @@
     const firstDate = points[0].date;
     const lastDate = points[points.length - 1].date;
     const lastPt = points[points.length - 1];
+    const strokeCol = currentDef.color;
+    const gradId = `chartGrad_${activeChartFilter}`;
 
     box.innerHTML = `
-      <svg viewBox="0 0 ${W} ${H}" width="100%" height="220" preserveAspectRatio="none" role="img" aria-label="Birikim Gelişim Grafiği">
+      <svg viewBox="0 0 ${W} ${H}" width="100%" height="210" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(currentDef.label)} Birikim Gelişim Grafiği">
         <defs>
-          <linearGradient id="goldAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="var(--gold)" stop-opacity="0.24" />
-            <stop offset="100%" stop-color="var(--gold)" stop-opacity="0.01" />
+          <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${strokeCol}" stop-opacity="0.26" />
+            <stop offset="100%" stop-color="${strokeCol}" stop-opacity="0.01" />
           </linearGradient>
         </defs>
-        <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="var(--border)" stroke-width="1" />
+        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="2 5" stroke-width="1" />
         <line x1="${padL}" y1="${padT + innerH * 0.5}" x2="${W - padR}" y2="${padT + innerH * 0.5}" stroke="var(--border)" stroke-dasharray="3 4" stroke-width="1" />
-        <path d="${areaPath}" fill="url(#goldAreaGrad)" />
+        <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="var(--border)" stroke-width="1" />
+        <text x="${padL}" y="${padT - 5}" fill="var(--text-muted)" font-size="10.5" font-family="var(--font-mono)">${escapeHtml(fmtCompactTRY(maxVal))}</text>
+        <text x="${padL}" y="${padT + innerH * 0.5 - 4}" fill="var(--text-muted)" font-size="10.5" font-family="var(--font-mono)">${escapeHtml(fmtCompactTRY(maxVal * 0.5))}</text>
+        <path d="${areaPath}" fill="url(#${gradId})" />
         <path d="${costPath}" fill="none" stroke="var(--text-muted)" stroke-width="1.8" stroke-dasharray="5 4" />
-        <path d="${valPath}" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
-        <circle cx="${xFor(points.length - 1).toFixed(1)}" cy="${yFor(lastPt.valueTRY).toFixed(1)}" r="4.5" fill="var(--gold)" />
-        <text x="${padL}" y="${H - 6}" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(firstDate)}</text>
-        <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(lastDate)}</text>
+        <path d="${valPath}" fill="none" stroke="${strokeCol}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" />
+        <circle cx="${xFor(points.length - 1).toFixed(1)}" cy="${yFor(lastPt.valueTRY).toFixed(1)}" r="4.5" fill="${strokeCol}" />
+        <text x="${padL}" y="${H - 5}" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(firstDate)}</text>
+        <text x="${W - padR}" y="${H - 5}" text-anchor="end" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(lastDate)}</text>
       </svg>
     `;
   }
@@ -1420,6 +1578,26 @@
     $("toggle-zero-holdings-btn").addEventListener("click", () => {
       showZeroHoldings = !showZeroHoldings;
       renderAll();
+    });
+
+    // Interactive Growth Chart Filter Pills & Clickable Donut Legend
+    $("growth-chart-filters").addEventListener("click", (e) => {
+      const pill = e.target.closest("[data-chart-filter]");
+      if (!pill || !vault) return;
+      activeChartFilter = pill.dataset.chartFilter || "ALL";
+      const portfolio = computePortfolio();
+      renderDonutChart(portfolio);
+      renderGrowthChart(portfolio);
+    });
+
+    $("allocation-legend").addEventListener("click", (e) => {
+      const row = e.target.closest("[data-chart-filter]");
+      if (!row || !vault) return;
+      const target = row.dataset.chartFilter;
+      activeChartFilter = activeChartFilter === target ? "ALL" : target;
+      const portfolio = computePortfolio();
+      renderDonutChart(portfolio);
+      renderGrowthChart(portfolio);
     });
 
     // Delegate Quick Buy/Sell from Holdings Table

@@ -11,12 +11,12 @@ const RateEngine = (() => {
   const TROY_OUNCE_GRAMS = 31.1034768;
 
   const ASSETS = [
-    { id: "GRA", name: "Gram Altın", short: "Gram Altın", unit: "gr", category: "Altın", color: "#D4AF37", ticker: true },
-    { id: "CEYREKALTIN", name: "Çeyrek Altın", short: "Çeyrek", unit: "adet", category: "Altın", color: "#E2C056", ticker: true },
-    { id: "YARIMALTIN", name: "Yarım Altın", short: "Yarım", unit: "adet", category: "Altın", color: "#C49A28", ticker: false },
-    { id: "TAMALTIN", name: "Tam Altın", short: "Tam", unit: "adet", category: "Altın", color: "#B0841B", ticker: false },
-    { id: "CUMHURIYETALTINI", name: "Cumhuriyet / Ata Altın", short: "Cumhuriyet", unit: "adet", category: "Altın", color: "#9C7114", ticker: false },
-    { id: "BILEZIK22", name: "22 Ayar Bilezik", short: "22 Ayar", unit: "gr", category: "Altın", color: "#DFC46E", ticker: false },
+    { id: "GRA", name: "Gram Altın", short: "Gram Altın", unit: "gr", category: "Altın", color: "#E0B83C", ticker: true },
+    { id: "CEYREKALTIN", name: "Çeyrek Altın", short: "Çeyrek", unit: "adet", category: "Altın", color: "#C87D32", ticker: true },
+    { id: "YARIMALTIN", name: "Yarım Altın", short: "Yarım", unit: "adet", category: "Altın", color: "#C87D32", ticker: false },
+    { id: "TAMALTIN", name: "Tam Altın", short: "Tam", unit: "adet", category: "Altın", color: "#C87D32", ticker: false },
+    { id: "CUMHURIYETALTINI", name: "Cumhuriyet / Ata Altın", short: "Cumhuriyet", unit: "adet", category: "Altın", color: "#C87D32", ticker: false },
+    { id: "BILEZIK22", name: "22 Ayar Bilezik", short: "22 Ayar", unit: "gr", category: "Altın", color: "#C87D32", ticker: false },
     { id: "USD", name: "Amerikan Doları", short: "USD", unit: "$", category: "Döviz", color: "#34B383", ticker: true },
     { id: "EUR", name: "Euro", short: "EUR", unit: "€", category: "Döviz", color: "#4E86D9", ticker: true },
     { id: "GBP", name: "İngiliz Sterlini", short: "GBP", unit: "£", category: "Döviz", color: "#7B73C9", ticker: false },
