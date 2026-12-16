@@ -8,6 +8,7 @@
 
   const THEME_KEY = "birikim_kasasi_theme";
   const LAST_EMAIL_KEY = "birikim_kasasi_last_email";
+  const ACTIVE_VAULT_KEY = "birikim_kasasi_active_vault_v1";
   const RATE_REFRESH_MS = 60_000;
   const CLIENT_ID = "cli_" + Math.random().toString(36).slice(2, 10);
 
@@ -15,6 +16,10 @@
   let sessionUser = null;
   let sessionPassword = null;
   let vault = null;
+  let activeVaultUid = null;
+  let activeVaultOwnerEmail = "";
+  let ownSharedWith = [];
+  let availableVaults = [];
   let rateBundle = {
     rates: RateEngine.BASELINE_RATES,
     updatedAt: "Yükleniyor…",
@@ -423,17 +428,112 @@
     return null;
   }
 
+  function isOwnVault() {
+    return Boolean(sessionUser && activeVaultUid === sessionUser.uid);
+  }
+
+  function renderVaultSwitcherAndSharing() {
+    const switcherWrap = $("vault-switcher-wrap");
+    const switcherSel = $("vault-switcher-select");
+
+    if (switcherWrap && switcherSel) {
+      if (availableVaults.length > 1) {
+        switcherSel.innerHTML = availableVaults
+          .map((v) => `<option value="${escapeHtml(v.uid)}">${escapeHtml(v.label)}</option>`)
+          .join("");
+        switcherSel.value = activeVaultUid || (sessionUser && sessionUser.uid) || "";
+        switcherWrap.classList.remove("hidden");
+      } else {
+        switcherWrap.classList.add("hidden");
+      }
+    }
+
+    const own = isOwnVault();
+    $("share-owner-view").classList.toggle("hidden", !own);
+    $("share-guest-view").classList.toggle("hidden", own);
+    $("danger-zone-wrap").classList.toggle("hidden", !own);
+
+    if (own) {
+      const listEl = $("shared-members-list");
+      const copyBtn = $("share-copy-invite-btn");
+      copyBtn.classList.toggle("hidden", ownSharedWith.length === 0);
+      if (ownSharedWith.length === 0) {
+        listEl.innerHTML = `<div class="muted-copy">Henüz kimseyle paylaşılmadı. Sadece siz erişebilirsiniz.</div>`;
+      } else {
+        listEl.innerHTML = ownSharedWith
+          .map(
+            (em) => `
+            <div class="shared-member-row">
+              <span class="shared-member-email">${escapeHtml(em)}</span>
+              <button type="button" class="btn-table" data-revoke-email="${escapeHtml(em)}">Yetkiyi Kaldır</button>
+            </div>
+          `
+          )
+          .join("");
+      }
+    } else {
+      $("share-guest-owner").textContent = activeVaultOwnerEmail || "Ortak Kasa Sahibi";
+    }
+  }
+
+  async function switchActiveVault(targetUid, silent = false) {
+    if (!sessionUser || !targetUid) return;
+    const targetInfo = availableVaults.find((v) => v.uid === targetUid);
+    if (!targetInfo) return;
+
+    updateCloudSyncUI("syncing");
+    try {
+      const docData = await CloudVault.loadVaultDoc(targetUid);
+      let decoded = null;
+      if (docData && (docData.data || docData.envelope)) {
+        decoded = await decodeCloudDoc(docData, targetInfo.isOwner ? sessionPassword : null);
+      }
+      activeVaultUid = targetUid;
+      activeVaultOwnerEmail = targetInfo.ownerEmail || "";
+      if (targetInfo.isOwner && Array.isArray(docData?.sharedWith)) {
+        ownSharedWith = docData.sharedWith;
+      }
+      localStorage.setItem(ACTIVE_VAULT_KEY, targetUid);
+
+      vault = decoded
+        ? {
+            ...createEmptyVault(),
+            ...decoded,
+            settings: { ...createEmptyVault().settings, ...(decoded.settings || {}) },
+          }
+        : createEmptyVault();
+
+      scenarioOverrides = {};
+      startLiveCloudListener();
+      renderVaultSwitcherAndSharing();
+      loadSettingsToForm();
+      renderAll();
+      updateCloudSyncUI("synced");
+      if (!silent) {
+        toast(
+          targetInfo.isOwner
+            ? "Kendi kişisel kasanıza geçildi."
+            : `Ortak kasaya geçildi (${targetInfo.ownerEmail || "Paylaşılan"}).`,
+          "info"
+        );
+      }
+    } catch (err) {
+      updateCloudSyncUI("idle");
+      toast(err.message || "Kasa yüklenemedi.", "error");
+    }
+  }
+
   async function persistVault(pushCloud = true) {
-    if (!vault || !sessionUser) return;
+    if (!vault || !sessionUser || !activeVaultUid) return;
     if (!pushCloud) return;
 
     updateCloudSyncUI("syncing");
     try {
-      await CloudVault.saveVaultDoc(
-        sessionUser.uid,
-        { mode: "cloud", data: vault, envelope: null },
-        CLIENT_ID
-      );
+      const payload = { mode: "cloud", data: vault, envelope: null };
+      if (isOwnVault() && sessionUser.email) {
+        payload.ownerEmail = sessionUser.email.trim().toLowerCase();
+      }
+      await CloudVault.saveVaultDoc(activeVaultUid, payload, CLIENT_ID);
       const statusEl = $("cloud-status-msg");
       if (statusEl) {
         statusEl.textContent = `Bulutla eşitlendi • Son kayıt: ${new Date().toLocaleTimeString("tr-TR")}`;
@@ -446,17 +546,21 @@
   }
 
   async function pullCloudNow(silent = false) {
-    if (!sessionUser) return;
+    if (!sessionUser || !activeVaultUid) return;
     updateCloudSyncUI("syncing");
     try {
-      const docData = await CloudVault.loadVaultDoc(sessionUser.uid);
-      const decoded = await decodeCloudDoc(docData, sessionPassword);
+      const docData = await CloudVault.loadVaultDoc(activeVaultUid);
+      const decoded = await decodeCloudDoc(docData, isOwnVault() ? sessionPassword : null);
       if (decoded) {
         vault = {
           ...createEmptyVault(),
           ...decoded,
           settings: { ...createEmptyVault().settings, ...(decoded.settings || {}) },
         };
+        if (isOwnVault() && Array.isArray(docData?.sharedWith)) {
+          ownSharedWith = docData.sharedWith;
+          renderVaultSwitcherAndSharing();
+        }
         loadSettingsToForm();
         renderAll();
       }
@@ -473,14 +577,14 @@
   }
 
   function startLiveCloudListener() {
-    if (!sessionUser) return;
-    CloudVault.listenVaultDoc(sessionUser.uid, async (docData, fromClientId) => {
+    if (!sessionUser || !activeVaultUid) return;
+    CloudVault.listenVaultDoc(activeVaultUid, async (docData, fromClientId) => {
       if (!sessionUser || fromClientId === CLIENT_ID) return;
       try {
         let decoded = null;
         if (docData.data && typeof docData.data === "object") {
           decoded = docData.data;
-        } else if (docData.envelope && sessionPassword) {
+        } else if (docData.envelope && isOwnVault() && sessionPassword) {
           decoded = await VaultCrypto.decryptVault(docData.envelope, sessionPassword);
         }
         if (!decoded) return;
@@ -489,14 +593,22 @@
           ...decoded,
           settings: { ...createEmptyVault().settings, ...(decoded.settings || {}) },
         };
+        if (isOwnVault() && Array.isArray(docData.sharedWith)) {
+          ownSharedWith = docData.sharedWith;
+          renderVaultSwitcherAndSharing();
+        }
         loadSettingsToForm();
         renderAll();
         const statusEl = $("cloud-status-msg");
         if (statusEl) {
-          statusEl.textContent = `Diğer cihazdan anlık güncellendi • ${new Date().toLocaleTimeString("tr-TR")}`;
+          statusEl.textContent = `Anlık güncellendi • ${new Date().toLocaleTimeString("tr-TR")}`;
         }
         updateCloudSyncUI("synced");
-        toast("Diğer cihazdaki değişiklik anlık eşitlendi.", "info");
+        const isShared = !isOwnVault() || ownSharedWith.length > 0;
+        toast(
+          isShared ? "Ortak kasadaki değişiklik anlık eşitlendi." : "Diğer cihazdaki değişiklik anlık eşitlendi.",
+          "info"
+        );
       } catch {
         // ignore background decode mismatch
       }
@@ -520,6 +632,10 @@
     sessionUser = null;
     sessionPassword = null;
     vault = null;
+    activeVaultUid = null;
+    activeVaultOwnerEmail = "";
+    ownSharedWith = [];
+    availableVaults = [];
     scenarioOverrides = {};
     if (rateTimer) clearInterval(rateTimer);
     if (autoLockTimer) clearTimeout(autoLockTimer);
@@ -528,6 +644,7 @@
     $("holdings-tbody").innerHTML = "";
     $("tx-tbody").innerHTML = "";
     $("total-wealth-value").textContent = "—";
+    $("vault-switcher-wrap").classList.add("hidden");
 
     $("boot-screen").classList.add("hidden");
     $("app-shell").classList.add("hidden");
@@ -560,6 +677,7 @@
     $("google-auth-block").classList.toggle("hidden", hasPasswordProvider);
 
     populateAssetSelects();
+    renderVaultSwitcherAndSharing();
     loadSettingsToForm();
     updateCloudSyncUI("synced");
     renderAll();
@@ -2197,6 +2315,8 @@
   async function finishCloudLogin(user, password = null) {
     sessionUser = user;
     sessionPassword = password;
+    activeVaultUid = user.uid;
+    activeVaultOwnerEmail = (user.email || "").toLowerCase();
 
     let docData;
     try {
@@ -2205,8 +2325,11 @@
       await CloudVault.signOut();
       sessionUser = null;
       sessionPassword = null;
+      activeVaultUid = null;
       throw err;
     }
+
+    ownSharedWith = Array.isArray(docData?.sharedWith) ? docData.sharedWith : [];
 
     if (docData && (docData.data || docData.envelope)) {
       const hadOnlyEnvelope = Boolean(docData.envelope && !docData.data);
@@ -2246,6 +2369,51 @@
       }
       if (migrated) {
         toast("Bu bilgisayardaki tüm verileriniz otomatik olarak buluta aktarıldı!", "success");
+      }
+    }
+
+    // Discover any shared vaults where this user's email has been authorized
+    const sharedList = await CloudVault.findSharedVaults(user.email);
+    availableVaults = [
+      {
+        uid: user.uid,
+        label: "Kendi Kasam",
+        isOwner: true,
+        ownerEmail: (user.email || "").toLowerCase(),
+      },
+      ...sharedList
+        .filter((s) => s.uid !== user.uid)
+        .map((s) => ({
+          uid: s.uid,
+          label: `Ortak (${s.ownerEmail || "Paylaşılan"})`,
+          isOwner: false,
+          ownerEmail: s.ownerEmail || "",
+        })),
+    ];
+
+    // Pick saved vault choice, OR auto-enter shared vault if user's own vault is empty
+    const savedUid = localStorage.getItem(ACTIVE_VAULT_KEY);
+    const savedChoice = savedUid ? availableVaults.find((v) => v.uid === savedUid) : null;
+    let targetChoice = savedChoice || availableVaults[0];
+    if (!savedChoice && (vault.transactions || []).length === 0 && availableVaults.length > 1) {
+      targetChoice = availableVaults[1];
+    }
+
+    if (targetChoice && targetChoice.uid !== user.uid) {
+      try {
+        const sharedDoc = await CloudVault.loadVaultDoc(targetChoice.uid);
+        if (sharedDoc && sharedDoc.data) {
+          activeVaultUid = targetChoice.uid;
+          activeVaultOwnerEmail = targetChoice.ownerEmail || "";
+          vault = {
+            ...createEmptyVault(),
+            ...sharedDoc.data,
+            settings: { ...createEmptyVault().settings, ...(sharedDoc.data.settings || {}) },
+          };
+          localStorage.setItem(ACTIVE_VAULT_KEY, activeVaultUid);
+        }
+      } catch {
+        // Fallback silently to own vault
       }
     }
 
@@ -2403,11 +2571,43 @@
         localStorage.setItem(LAST_EMAIL_KEY, email);
         sessionUser = user;
         sessionPassword = pw;
+        activeVaultUid = user.uid;
+        activeVaultOwnerEmail = email.toLowerCase();
+        ownSharedWith = [];
         vault = createEmptyVault();
         if ($("reg-sample-data").checked) {
           vault.transactions = createSampleTransactions();
         }
         await persistVault(true);
+
+        const sharedList = await CloudVault.findSharedVaults(email);
+        availableVaults = [
+          { uid: user.uid, label: "Kendi Kasam", isOwner: true, ownerEmail: email.toLowerCase() },
+          ...sharedList
+            .filter((s) => s.uid !== user.uid)
+            .map((s) => ({
+              uid: s.uid,
+              label: `Ortak (${s.ownerEmail || "Paylaşılan"})`,
+              isOwner: false,
+              ownerEmail: s.ownerEmail || "",
+            })),
+        ];
+
+        // If newly registered user has no sample data and was invited to a shared vault, open it right away
+        if ((vault.transactions || []).length === 0 && availableVaults.length > 1) {
+          const shared = availableVaults[1];
+          const sharedDoc = await CloudVault.loadVaultDoc(shared.uid).catch(() => null);
+          if (sharedDoc && sharedDoc.data) {
+            activeVaultUid = shared.uid;
+            activeVaultOwnerEmail = shared.ownerEmail || "";
+            vault = {
+              ...createEmptyVault(),
+              ...sharedDoc.data,
+              settings: { ...createEmptyVault().settings, ...(sharedDoc.data.settings || {}) },
+            };
+          }
+        }
+
         $("reg-password").value = "";
         $("reg-password-confirm").value = "";
         toast("Hesabınız oluşturuldu! Hoş geldiniz.", "success");
@@ -2963,6 +3163,10 @@
 
     // Danger Zone Wipe (Clears all transactions in cloud vault)
     $("danger-wipe-btn").addEventListener("click", async () => {
+      if (!isOwnVault()) {
+        toast("Yalnızca kasa sahibi tüm kayıtları temizleyebilir.", "error");
+        return;
+      }
       if (
         !window.confirm(
           "DİKKAT: Hesabınızdaki tüm işlemler kalıcı olarak silinecek! Önce yedek almanız önerilir. Devam edilsin mi?"
@@ -2974,6 +3178,87 @@
       await persistVault(true);
       renderAll();
       toast("Tüm kayıtlar temizlendi.", "info");
+    });
+
+    // Shared Vault Switcher & Partner Permissions
+    $("vault-switcher-select").addEventListener("change", (e) => {
+      const targetUid = e.target.value;
+      if (targetUid && targetUid !== activeVaultUid) {
+        switchActiveVault(targetUid);
+      }
+    });
+
+    $("switch-own-vault-btn").addEventListener("click", () => {
+      if (sessionUser) switchActiveVault(sessionUser.uid);
+    });
+
+    $("share-add-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!sessionUser || !isOwnVault()) return;
+      const input = $("share-email-input");
+      const targetEmail = input.value.trim().toLowerCase();
+      const myEmail = (sessionUser.email || "").trim().toLowerCase();
+
+      if (!targetEmail || !targetEmail.includes("@")) {
+        toast("Lütfen geçerli bir e-posta adresi girin.", "error");
+        return;
+      }
+      if (targetEmail === myEmail) {
+        toast("Kendi e-posta adresinize zaten tam yetkiniz var.", "info");
+        return;
+      }
+      if (ownSharedWith.includes(targetEmail)) {
+        toast("Bu e-posta adresine zaten yetki verilmiş.", "info");
+        return;
+      }
+
+      const btn = $("share-add-btn");
+      btn.disabled = true;
+      try {
+        ownSharedWith = await CloudVault.updateVaultSharing(
+          sessionUser.uid,
+          myEmail,
+          [...ownSharedWith, targetEmail]
+        );
+        input.value = "";
+        renderVaultSwitcherAndSharing();
+        toast(`${targetEmail} adresine ortak kasa yetkisi verildi!`, "success");
+      } catch (err) {
+        toast(err.message || "Yetki verilemedi.", "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("shared-members-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-revoke-email]");
+      if (!btn || !sessionUser || !isOwnVault()) return;
+      const emailToRemove = btn.dataset.revokeEmail;
+      if (!window.confirm(`${emailToRemove} adresinin ortak kasa yetkisi kaldırılsın mı?`)) {
+        return;
+      }
+      try {
+        const nextList = ownSharedWith.filter((em) => em !== emailToRemove);
+        ownSharedWith = await CloudVault.updateVaultSharing(
+          sessionUser.uid,
+          sessionUser.email || "",
+          nextList
+        );
+        renderVaultSwitcherAndSharing();
+        toast(`${emailToRemove} yetkisi kaldırıldı.`, "info");
+      } catch (err) {
+        toast(err.message || "Yetki kaldırılamadı.", "error");
+      }
+    });
+
+    $("share-copy-invite-btn").addEventListener("click", async () => {
+      const msg = `Ortak portföyümüze seni de ekledim: https://ahmedabilgic.github.io/My/ — Kendi e-postan (Gmail) ile giriş yapınca ortak kasamız otomatik açılacak.`;
+      try {
+        await navigator.clipboard.writeText(msg);
+        toast("Davet mesajı panoya kopyalandı, WhatsApp'tan gönderebilirsin!", "success");
+      } catch {
+        window.prompt("Aşağıdaki davet mesajını kopyalayıp gönderebilirsiniz:", msg);
+      }
     });
 
     // Activity listeners for auto-lock

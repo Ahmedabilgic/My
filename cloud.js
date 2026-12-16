@@ -214,6 +214,62 @@ const CloudVault = (() => {
     }
   }
 
+  function normalizeEmail(email) {
+    return String(email || "").trim().toLowerCase();
+  }
+
+  async function findSharedVaults(userEmail) {
+    ensureInit();
+    const email = normalizeEmail(userEmail);
+    if (!email) return [];
+    try {
+      const snap = await db
+        .collection("vaults")
+        .where("sharedWith", "array-contains", email)
+        .get();
+      const list = [];
+      snap.forEach((doc) => {
+        const d = doc.data() || {};
+        list.push({
+          uid: doc.id,
+          ownerEmail: d.ownerEmail || "",
+          sharedWith: Array.isArray(d.sharedWith) ? d.sharedWith : [],
+        });
+      });
+      return list;
+    } catch {
+      // Gracefully ignore before Firestore sharing rule is published
+      return [];
+    }
+  }
+
+  async function updateVaultSharing(ownerUid, ownerEmail, sharedWithEmails) {
+    ensureInit();
+    const cleanOwner = normalizeEmail(ownerEmail);
+    const cleanList = [
+      ...new Set(
+        (sharedWithEmails || [])
+          .map(normalizeEmail)
+          .filter((e) => e && e.includes("@") && e !== cleanOwner)
+      ),
+    ];
+    try {
+      await db.collection("vaults").doc(ownerUid).set(
+        {
+          ownerEmail: cleanOwner,
+          sharedWith: cleanList,
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+      return cleanList;
+    } catch (err) {
+      const wrapped = new Error(mapAuthError(err));
+      wrapped.code = (err && err.code) || "";
+      throw wrapped;
+    }
+  }
+
   async function changePassword(currentPassword, newPassword) {
     ensureInit();
     const user = auth.currentUser;
@@ -241,6 +297,8 @@ const CloudVault = (() => {
     saveVaultDoc,
     listenVaultDoc,
     stopListening,
+    findSharedVaults,
+    updateVaultSharing,
     changePassword,
   };
 })();

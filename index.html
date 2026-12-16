@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script>try{var t=localStorage.getItem("birikim_kasasi_theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-  <link rel="stylesheet" href="./style.css?v=20261216u" />
+  <link rel="stylesheet" href="./style.css?v=20261216v" />
 </head>
 <body>
 
@@ -164,6 +164,15 @@
         </div>
 
         <div class="topbar-controls">
+          <div id="vault-switcher-wrap" class="vault-switcher hidden" title="Aktif Kasayı Değiştir">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" aria-hidden="true">
+              <path d="M13.5 15.5v-1a3 3 0 0 0-3-3h-5a3 3 0 0 0-3 3v1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              <circle cx="8" cy="6.5" r="2.6" stroke="currentColor" stroke-width="1.6"/>
+              <path d="M17.5 15.5v-1a2.6 2.6 0 0 0-2-2.5M13.2 4.1a2.6 2.6 0 0 1 0 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <select id="vault-switcher-select" aria-label="Aktif kasa seçimi"></select>
+          </div>
+
           <div class="segmented" role="group" aria-label="Gösterim para birimi">
             <button type="button" class="seg-btn active" data-display-cur="TRY" title="Türk Lirası">₺</button>
             <button type="button" class="seg-btn" data-display-cur="USD" title="Amerikan Doları">$</button>
@@ -764,14 +773,60 @@
               </div>
             </div>
 
-            <hr class="sep" />
+            <div id="danger-zone-wrap">
+              <hr class="sep" />
 
-            <div class="danger-zone">
-              <div>
-                <strong>Tüm İşlemleri Temizle</strong>
-                <p class="muted-copy">Hesabınızdaki tüm alım/satım kayıtlarını kalıcı olarak sıfırlar. Önce yedek almanız önerilir.</p>
+              <div class="danger-zone">
+                <div>
+                  <strong>Tüm İşlemleri Temizle</strong>
+                  <p class="muted-copy">Hesabınızdaki tüm alım/satım kayıtlarını kalıcı olarak sıfırlar. Önce yedek almanız önerilir.</p>
+                </div>
+                <button type="button" id="danger-wipe-btn" class="btn btn-danger btn-sm">Verileri Temizle</button>
               </div>
-              <button type="button" id="danger-wipe-btn" class="btn btn-danger btn-sm">Verileri Temizle</button>
+            </div>
+          </div>
+
+          <!-- Shared Vault / Family Access -->
+          <div class="surface section-card" id="shared-vault-card">
+            <div class="section-header">
+              <div>
+                <h2>Ortak Kasa & Yetkilendirme</h2>
+                <p class="section-desc">Eşiniz veya güvendiğiniz kişiyle aynı portföyü farklı Gmail hesaplarından ortak yönetin</p>
+              </div>
+            </div>
+
+            <!-- Owner View -->
+            <div id="share-owner-view">
+              <form id="share-add-form" class="settings-form">
+                <div class="field">
+                  <label for="share-email-input">Yetki Verilecek E-posta (Gmail / Kayıtlı Mail)</label>
+                  <div class="share-input-row">
+                    <input id="share-email-input" type="email" required placeholder="esim@gmail.com" />
+                    <button type="submit" id="share-add-btn" class="btn btn-primary btn-sm">Yetki Ver</button>
+                  </div>
+                </div>
+              </form>
+
+              <div id="shared-members-wrap" class="shared-members-wrap">
+                <div class="shared-members-head">
+                  <span>Yetkili Kişiler</span>
+                  <button type="button" id="share-copy-invite-btn" class="link-btn-xs hidden">Davet Mesajını Kopyala</button>
+                </div>
+                <div id="shared-members-list" class="shared-members-list">
+                  <div class="muted-copy">Henüz kimseyle paylaşılmadı. Sadece siz erişebilirsiniz.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Partner / Guest View (when viewing someone else's shared vault) -->
+            <div id="share-guest-view" class="hidden">
+              <div class="info-banner" style="margin-bottom:12px;">
+                <div><strong>Ortak Kasa Aktif</strong></div>
+                <p class="muted-copy" style="margin:5px 0 0;">
+                  Şu an <strong id="share-guest-owner" class="mono">—</strong> tarafından paylaşılan kasayı yönetiyorsunuz. Alım/satım ekleyip düzenleyebilirsiniz; yetkilendirme ayarları yalnızca kasa sahibine açıktır.
+                </p>
+              </div>
+              <button type="button" id="switch-own-vault-btn" class="btn btn-ghost btn-sm">Kendi Kişisel Kasama Dön</button>
             </div>
           </div>
         </div>
@@ -957,10 +1012,10 @@
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
 
-  <script src="./crypto.js?v=20261216u"></script>
-  <script src="./cloud.js?v=20261216u"></script>
-  <script src="./rates.js?v=20261216u"></script>
-  <script src="./importer.js?v=20261216u"></script>
-  <script src="./app.js?v=20261216u"></script>
+  <script src="./crypto.js?v=20261216v"></script>
+  <script src="./cloud.js?v=20261216v"></script>
+  <script src="./rates.js?v=20261216v"></script>
+  <script src="./importer.js?v=20261216v"></script>
+  <script src="./app.js?v=20261216v"></script>
 </body>
 </html>
