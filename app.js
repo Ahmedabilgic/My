@@ -500,8 +500,10 @@
     }, mins * 60 * 1000);
   }
 
-  function lockVault(reason = "") {
-    CloudVault.signOut();
+  async function lockVault(reason = "") {
+    closeTxModal();
+    closeImportModal();
+    await CloudVault.signOut();
     sessionUser = null;
     sessionPassword = null;
     vault = null;
@@ -517,6 +519,7 @@
     $("auth-screen").classList.remove("hidden");
     $("login-password").value = "";
     $("login-error").classList.add("hidden");
+    $("login-info").classList.add("hidden");
     setTimeout(() => {
       if ($("login-email").value) $("login-password").focus();
       else $("login-email").focus();
@@ -1738,7 +1741,8 @@
       applyTheme(cur === "dark" ? "light" : "dark");
     });
 
-    $("lock-vault-btn").addEventListener("click", () => lockVault("Kasa kilitlendi."));
+    $("lock-vault-btn").addEventListener("click", () => lockVault("Çıkış yapıldı."));
+    $("settings-logout-btn").addEventListener("click", () => lockVault("Çıkış yapıldı."));
 
     // Navigation Tabs
     document.querySelectorAll(".nav-tab").forEach((tab) => {

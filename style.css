@@ -225,6 +225,12 @@ html[data-theme="light"] .btn-google {
   border-color: var(--border-strong);
 }
 
+.btn-logout:hover:not(:disabled) {
+  background: var(--negative-soft);
+  color: var(--negative);
+  border-color: rgba(224, 99, 99, 0.35);
+}
+
 .icon-btn.spinning svg {
   animation: spin 0.8s linear infinite;
 }
