@@ -2312,11 +2312,100 @@
     }
   }
 
+  const PENDING_SHARED_KEY = "my_pending_shared_uid";
+
+  function captureSharedLinkParam() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const sharedUid = (params.get("shared") || "").trim();
+      if (sharedUid && sharedUid.length >= 10) {
+        sessionStorage.setItem(PENDING_SHARED_KEY, sharedUid);
+        // Clean URL bar without reloading
+        const cleanUrl = window.location.pathname + window.location.hash;
+        window.history.replaceState(null, "", cleanUrl);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function discoverAccessibleVaults(user, ownDocData) {
+    const emailNorm = CloudVault.normalizeEmail(user.email);
+    const list = [
+      {
+        uid: user.uid,
+        label: "Kendi Kasam",
+        isOwner: true,
+        ownerEmail: emailNorm,
+      },
+    ];
+    const seen = new Set([user.uid]);
+
+    // 1. Discover via Firestore array-contains query
+    const queryRes = await CloudVault.findSharedVaults(emailNorm);
+    for (const s of queryRes.vaults || []) {
+      if (!s.uid || seen.has(s.uid)) continue;
+      seen.add(s.uid);
+      list.push({
+        uid: s.uid,
+        label: `Ortak (${s.ownerEmail || "Paylaşılan"})`,
+        isOwner: false,
+        ownerEmail: s.ownerEmail || "",
+      });
+    }
+
+    // 2. Also check direct invite link (?shared=...) and previously linked vault UIDs
+    const candidateUids = [];
+    try {
+      const pending = sessionStorage.getItem(PENDING_SHARED_KEY);
+      if (pending) {
+        candidateUids.push(pending);
+        sessionStorage.removeItem(PENDING_SHARED_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    if (Array.isArray(ownDocData?.linkedVaults)) {
+      for (const id of ownDocData.linkedVaults) {
+        if (id) candidateUids.push(id);
+      }
+    }
+
+    const newlyLinked = [];
+    for (const cid of candidateUids) {
+      if (!cid || seen.has(cid)) continue;
+      try {
+        const sharedDoc = await CloudVault.loadVaultDoc(cid);
+        if (sharedDoc) {
+          seen.add(cid);
+          newlyLinked.push(cid);
+          list.push({
+            uid: cid,
+            label: `Ortak (${sharedDoc.ownerEmail || "Paylaşılan"})`,
+            isOwner: false,
+            ownerEmail: sharedDoc.ownerEmail || "",
+          });
+        }
+      } catch {
+        // Not authorized or revoked — ignore cleanly
+      }
+    }
+
+    // Persist any discovered shared vault UIDs on user's own doc for instant future access
+    const allLinked = list.filter((v) => !v.isOwner).map((v) => v.uid);
+    const prevLinked = Array.isArray(ownDocData?.linkedVaults) ? ownDocData.linkedVaults : [];
+    if (allLinked.length > 0 && (newlyLinked.length > 0 || allLinked.some((id) => !prevLinked.includes(id)))) {
+      CloudVault.saveLinkedVaults(user.uid, allLinked);
+    }
+
+    return { vaults: list, queryError: queryRes.error };
+  }
+
   async function finishCloudLogin(user, password = null) {
     sessionUser = user;
     sessionPassword = password;
     activeVaultUid = user.uid;
-    activeVaultOwnerEmail = (user.email || "").toLowerCase();
+    activeVaultOwnerEmail = CloudVault.normalizeEmail(user.email);
 
     let docData;
     try {
@@ -2372,24 +2461,9 @@
       }
     }
 
-    // Discover any shared vaults where this user's email has been authorized
-    const sharedList = await CloudVault.findSharedVaults(user.email);
-    availableVaults = [
-      {
-        uid: user.uid,
-        label: "Kendi Kasam",
-        isOwner: true,
-        ownerEmail: (user.email || "").toLowerCase(),
-      },
-      ...sharedList
-        .filter((s) => s.uid !== user.uid)
-        .map((s) => ({
-          uid: s.uid,
-          label: `Ortak (${s.ownerEmail || "Paylaşılan"})`,
-          isOwner: false,
-          ownerEmail: s.ownerEmail || "",
-        })),
-    ];
+    // Discover any shared vaults (via query, direct ?shared= link, or saved linkedVaults)
+    const discovered = await discoverAccessibleVaults(user, docData);
+    availableVaults = discovered.vaults;
 
     // Pick saved vault choice, OR auto-enter shared vault if user's own vault is empty
     const savedUid = localStorage.getItem(ACTIVE_VAULT_KEY);
@@ -2580,18 +2654,8 @@
         }
         await persistVault(true);
 
-        const sharedList = await CloudVault.findSharedVaults(email);
-        availableVaults = [
-          { uid: user.uid, label: "Kendi Kasam", isOwner: true, ownerEmail: email.toLowerCase() },
-          ...sharedList
-            .filter((s) => s.uid !== user.uid)
-            .map((s) => ({
-              uid: s.uid,
-              label: `Ortak (${s.ownerEmail || "Paylaşılan"})`,
-              isOwner: false,
-              ownerEmail: s.ownerEmail || "",
-            })),
-        ];
+        const discovered = await discoverAccessibleVaults(user, null);
+        availableVaults = discovered.vaults;
 
         // If newly registered user has no sample data and was invited to a shared vault, open it right away
         if ((vault.transactions || []).length === 0 && availableVaults.length > 1) {
@@ -3196,8 +3260,8 @@
       e.preventDefault();
       if (!sessionUser || !isOwnVault()) return;
       const input = $("share-email-input");
-      const targetEmail = input.value.trim().toLowerCase();
-      const myEmail = (sessionUser.email || "").trim().toLowerCase();
+      const targetEmail = CloudVault.normalizeEmail(input.value);
+      const myEmail = CloudVault.normalizeEmail(sessionUser.email);
 
       if (!targetEmail || !targetEmail.includes("@")) {
         toast("Lütfen geçerli bir e-posta adresi girin.", "error");
@@ -3251,8 +3315,12 @@
       }
     });
 
-    const buildInviteMessage = () =>
-      `Ortak portföyümüze seni de ekledim: https://ahmedabilgic.github.io/My/ — Kendi e-postan (Gmail) ile giriş yapınca ortak kasamız otomatik açılacak.`;
+    const buildInviteMessage = () => {
+      const shareUrl = sessionUser
+        ? `https://ahmedabilgic.github.io/My/?shared=${encodeURIComponent(sessionUser.uid)}`
+        : "https://ahmedabilgic.github.io/My/";
+      return `Ortak portföyümüze seni de ekledim: ${shareUrl} — Kendi e-postan (Gmail) ile giriş yapınca ortak kasamız otomatik açılacak.`;
+    };
 
     $("share-whatsapp-btn").addEventListener("click", () => {
       const msg = buildInviteMessage();
@@ -3287,6 +3355,8 @@
   }
 
   async function init() {
+    captureSharedLinkParam();
+
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }

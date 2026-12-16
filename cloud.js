@@ -215,13 +215,18 @@ const CloudVault = (() => {
   }
 
   function normalizeEmail(email) {
-    return String(email || "").trim().toLowerCase();
+    return String(email || "")
+      .trim()
+      .replace(/İ/g, "i")
+      .replace(/I/g, "i")
+      .toLowerCase()
+      .replace(/\u0307/g, "");
   }
 
   async function findSharedVaults(userEmail) {
     ensureInit();
     const email = normalizeEmail(userEmail);
-    if (!email) return [];
+    if (!email) return { vaults: [], error: null };
     try {
       const snap = await db
         .collection("vaults")
@@ -236,10 +241,22 @@ const CloudVault = (() => {
           sharedWith: Array.isArray(d.sharedWith) ? d.sharedWith : [],
         });
       });
-      return list;
+      return { vaults: list, error: null };
+    } catch (err) {
+      return { vaults: [], error: (err && err.code) || (err && err.message) || "query-error" };
+    }
+  }
+
+  async function saveLinkedVaults(myUid, linkedUids) {
+    ensureInit();
+    const clean = [...new Set((linkedUids || []).filter((id) => id && id !== myUid))];
+    try {
+      await db.collection("vaults").doc(myUid).set(
+        { linkedVaults: clean },
+        { merge: true }
+      );
     } catch {
-      // Gracefully ignore before Firestore sharing rule is published
-      return [];
+      // non-fatal
     }
   }
 
@@ -286,6 +303,7 @@ const CloudVault = (() => {
   }
 
   return {
+    normalizeEmail,
     signInWithEmail,
     signUpWithEmail,
     sendPasswordReset,
@@ -298,6 +316,7 @@ const CloudVault = (() => {
     listenVaultDoc,
     stopListening,
     findSharedVaults,
+    saveLinkedVaults,
     updateVaultSharing,
     changePassword,
   };

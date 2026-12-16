@@ -2688,8 +2688,23 @@ html[data-theme="light"] .btn-whatsapp:hover:not(:disabled) {
   }
 
   .metric-card {
-    padding: 14px;
+    padding: 13px;
     min-width: 0;
+  }
+
+  .holding-summary-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .holding-summary-total {
+    white-space: nowrap;
+    font-size: 13px;
+  }
+
+  .holding-summary-row {
+    font-size: 12px;
   }
 
   .metric-value {
