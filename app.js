@@ -537,6 +537,14 @@
     const accEl = $("cloud-account-email");
     if (accEl && sessionUser) accEl.textContent = sessionUser.email || "—";
 
+    const hasPasswordProvider = Boolean(
+      sessionUser &&
+        Array.isArray(sessionUser.providerData) &&
+        sessionUser.providerData.some((p) => p && p.providerId === "password")
+    );
+    $("password-change-block").classList.toggle("hidden", !hasPasswordProvider);
+    $("google-auth-block").classList.toggle("hidden", hasPasswordProvider);
+
     populateAssetSelects();
     loadSettingsToForm();
     updateCloudSyncUI("synced");
@@ -2142,7 +2150,12 @@
     // Settings: Change Password (for Email/Password logins)
     $("change-pw-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      if (!sessionPassword) {
+      const hasPasswordProvider = Boolean(
+        sessionUser &&
+          Array.isArray(sessionUser.providerData) &&
+          sessionUser.providerData.some((p) => p && p.providerId === "password")
+      );
+      if (!hasPasswordProvider) {
         toast("Google hesabıyla giriş yaptınız; şifrenizi Google Hesabınızdan yönetebilirsiniz.", "info");
         return;
       }
@@ -2150,8 +2163,8 @@
       const next = $("new-pw-input").value;
       const next2 = $("new-pw-confirm-input").value;
 
-      if (cur !== sessionPassword) {
-        toast("Mevcut şifreniz hatalı.", "error");
+      if (!cur) {
+        toast("Mevcut şifrenizi girin.", "error");
         return;
       }
       if (next.length < 6) {
@@ -2164,13 +2177,12 @@
       }
 
       try {
-        await CloudVault.changePassword(next);
+        await CloudVault.changePassword(cur, next);
         sessionPassword = next;
-        await persistVault(true);
         $("current-pw-input").value = "";
         $("new-pw-input").value = "";
         $("new-pw-confirm-input").value = "";
-        toast("Giriş şifreniz güncellendi ve buluttaki tüm veriler yeniden şifrelendi.", "success");
+        toast("Giriş şifreniz güncellendi.", "success");
       } catch (err) {
         toast(err.message || "Şifre güncellenemedi.", "error");
       }

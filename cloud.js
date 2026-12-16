@@ -214,11 +214,15 @@ const CloudVault = (() => {
     }
   }
 
-  async function changePassword(newPassword) {
+  async function changePassword(currentPassword, newPassword) {
     ensureInit();
     const user = auth.currentUser;
     if (!user) throw new Error("Oturum bulunamadı.");
     try {
+      if (currentPassword && user.email) {
+        const cred = firebase.auth.EmailAuthProvider.credential(user.email, currentPassword);
+        await user.reauthenticateWithCredential(cred);
+      }
       await user.updatePassword(newPassword);
     } catch (err) {
       throw new Error(mapAuthError(err));

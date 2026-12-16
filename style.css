@@ -353,6 +353,7 @@ html[data-theme="light"] .btn-google {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+  align-items: end;
 }
 
 .checkbox-row {

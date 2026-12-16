@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script>try{var t=localStorage.getItem("birikim_kasasi_theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-  <link rel="stylesheet" href="./style.css?v=20261216l" />
+  <link rel="stylesheet" href="./style.css?v=20261216m" />
 </head>
 <body>
 
@@ -518,7 +518,7 @@
 
               <div class="field-row">
                 <div class="field">
-                  <label for="pref-goal-title">Birikim Hedefi Adı (İsteğe Bağlı)</label>
+                  <label for="pref-goal-title">Hedef Adı (İsteğe Bağlı)</label>
                   <input id="pref-goal-title" type="text" placeholder="Örn: Ev Peşinatı, 100 gr Altın" />
                 </div>
                 <div class="field">
@@ -536,7 +536,7 @@
             <div class="section-header">
               <div>
                 <h2>Bulut Eşitleme & Yedekleme</h2>
-                <p class="section-desc">Tüm cihazlarınız anlık ve AES-256 şifreli olarak otomatik eşitlenir</p>
+                <p class="section-desc">Tüm cihazlarınız anlık ve güvenli olarak otomatik eşitlenir</p>
               </div>
             </div>
 
@@ -571,37 +571,54 @@
             </div>
           </div>
 
-          <!-- Password Change & Danger Zone -->
+          <!-- Account Security & Danger Zone -->
           <div class="surface section-card">
-            <div class="section-header">
-              <div>
-                <h2>Ana Şifreyi Değiştir</h2>
-                <p class="section-desc">Tüm kasa yeni şifrenizle yeniden şifrelenir</p>
+            <div id="password-change-block">
+              <div class="section-header">
+                <div>
+                  <h2>Giriş Şifresini Değiştir</h2>
+                  <p class="section-desc">E-posta hesabınızın giriş şifresini güncelleyin</p>
+                </div>
               </div>
+
+              <form id="change-pw-form" class="settings-form">
+                <div class="field">
+                  <label for="current-pw-input">Mevcut Şifre</label>
+                  <input id="current-pw-input" type="password" required />
+                </div>
+                <div class="field">
+                  <label for="new-pw-input">Yeni Şifre (en az 6 karakter)</label>
+                  <input id="new-pw-input" type="password" minlength="6" required />
+                </div>
+                <div class="field">
+                  <label for="new-pw-confirm-input">Yeni Şifre Tekrar</label>
+                  <input id="new-pw-confirm-input" type="password" minlength="6" required />
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Şifreyi Güncelle</button>
+              </form>
             </div>
 
-            <form id="change-pw-form" class="settings-form">
-              <div class="field">
-                <label for="current-pw-input">Mevcut Şifre</label>
-                <input id="current-pw-input" type="password" required />
+            <div id="google-auth-block" class="hidden">
+              <div class="section-header">
+                <div>
+                  <h2>Hesap Güvenliği</h2>
+                  <p class="section-desc">Google hesabınızla güvenli oturum aktif</p>
+                </div>
               </div>
-              <div class="field">
-                <label for="new-pw-input">Yeni Şifre (en az 6 karakter)</label>
-                <input id="new-pw-input" type="password" minlength="6" required />
+              <div class="info-banner">
+                <strong>Google Hesabı ile Korunuyor</strong>
+                <p class="muted-copy" style="margin:5px 0 0;">
+                  Giriş şifreniz ve 2 adımlı doğrulamanız doğrudan Google Hesabınız üzerinden yönetilir; burada ayrı şifre tanımlamanıza gerek yoktur.
+                </p>
               </div>
-              <div class="field">
-                <label for="new-pw-confirm-input">Yeni Şifre Tekrar</label>
-                <input id="new-pw-confirm-input" type="password" minlength="6" required />
-              </div>
-              <button type="submit" class="btn btn-primary btn-sm">Şifreyi Güncelle</button>
-            </form>
+            </div>
 
             <hr class="sep" />
 
             <div class="danger-zone">
               <div>
-                <strong>Kasayı Bu Cihazdan Sil</strong>
-                <p class="muted-copy">Tarayıcıdaki şifreli verileri kalıcı olarak temizler. Önce yedek almanız önerilir.</p>
+                <strong>Tüm İşlemleri Temizle</strong>
+                <p class="muted-copy">Hesabınızdaki tüm alım/satım kayıtlarını kalıcı olarak sıfırlar. Önce yedek almanız önerilir.</p>
               </div>
               <button type="button" id="danger-wipe-btn" class="btn btn-danger btn-sm">Verileri Temizle</button>
             </div>
@@ -789,10 +806,10 @@
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
 
-  <script src="./crypto.js?v=20261216l"></script>
-  <script src="./cloud.js?v=20261216l"></script>
-  <script src="./rates.js?v=20261216l"></script>
-  <script src="./importer.js?v=20261216l"></script>
-  <script src="./app.js?v=20261216l"></script>
+  <script src="./crypto.js?v=20261216m"></script>
+  <script src="./cloud.js?v=20261216m"></script>
+  <script src="./rates.js?v=20261216m"></script>
+  <script src="./importer.js?v=20261216m"></script>
+  <script src="./app.js?v=20261216m"></script>
 </body>
 </html>
