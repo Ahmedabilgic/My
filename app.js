@@ -1786,7 +1786,6 @@
   function init() {
     const savedTheme = localStorage.getItem(THEME_KEY) || "dark";
     applyTheme(savedTheme);
-    bindEvents();
 
     if (VaultCrypto.hasLocalVault()) {
       showAuthView("unlock");
@@ -1795,6 +1794,8 @@
       showAuthView("setup");
       setTimeout(() => $("setup-password").focus(), 40);
     }
+
+    bindEvents();
   }
 
   document.addEventListener("DOMContentLoaded", init);
