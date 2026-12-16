@@ -232,6 +232,36 @@ const VaultCrypto = (() => {
     return envelope;
   }
 
+  async function encodePairingToken(gistToken, gistId, password) {
+    const env = await encryptVault(
+      { gistToken: (gistToken || "").trim(), gistId: (gistId || "").trim() },
+      password
+    );
+    // Compact URL-safe base64 payload (only salt, iv, ct)
+    const compact = JSON.stringify({ s: env.salt, i: env.iv, c: env.ct });
+    return btoa(compact).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+
+  async function decodePairingToken(tokenStr, password) {
+    const b64 = String(tokenStr || "")
+      .trim()
+      .replace(/-/g, "+")
+      .replace(/_/g, "/");
+    const pad = b64.length % 4 ? "=".repeat(4 - (b64.length % 4)) : "";
+    let compact;
+    try {
+      compact = JSON.parse(atob(b64 + pad));
+    } catch {
+      throw new Error("Eşleştirme bağlantısı bozuk veya eksik.");
+    }
+    const env = { salt: compact.s, iv: compact.i, ct: compact.c };
+    const data = await decryptVault(env, password);
+    if (!data || !data.gistToken || !data.gistId) {
+      throw new Error("Eşleştirme bilgisinde Gist verisi bulunamadı.");
+    }
+    return data;
+  }
+
   return {
     encryptVault,
     decryptVault,
@@ -243,5 +273,7 @@ const VaultCrypto = (() => {
     setSavedGistId,
     pushToGist,
     pullFromGist,
+    encodePairingToken,
+    decodePairingToken,
   };
 })();

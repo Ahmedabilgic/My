@@ -30,6 +30,7 @@
   let showZeroHoldings = false;
   let activeTxType = "buy";
   let activeChartFilter = "ALL";
+  let pendingPairingBlob = "";
   let rateTimer = null;
   let autoLockTimer = null;
 
@@ -376,12 +377,27 @@
   // Encrypted Persistence & Auto-Lock
   // =========================================================================
 
+  function updateCloudSyncUI(state = "idle") {
+    const hasGist = Boolean(vault && vault.settings && vault.settings.gistToken && vault.settings.gistId);
+    const cloudBtn = $("cloud-sync-btn");
+    const pairBox = $("pairing-box");
+    if (cloudBtn) {
+      cloudBtn.classList.toggle("hidden", !hasGist);
+      cloudBtn.classList.toggle("synced", state === "synced");
+      cloudBtn.classList.toggle("syncing", state === "syncing");
+    }
+    if (pairBox) {
+      pairBox.classList.toggle("hidden", !hasGist);
+    }
+  }
+
   async function persistVault(syncToGist = false) {
     if (!vault || !sessionPassword) return;
     const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
     VaultCrypto.saveLocalEnvelope(envelope);
 
     if (syncToGist && vault.settings.gistToken) {
+      updateCloudSyncUI("syncing");
       try {
         const res = await VaultCrypto.pushToGist(
           envelope,
@@ -395,10 +411,58 @@
           VaultCrypto.saveLocalEnvelope(updatedEnv);
           await VaultCrypto.pushToGist(updatedEnv, vault.settings.gistToken, res.id);
         }
-        $("gist-status-msg").textContent = `Son Gist eşitleme: ${new Date().toLocaleTimeString("tr-TR")} (ID: ${vault.settings.gistId})`;
+        $("gist-status-msg").textContent = `Bulut eşitlendi: ${new Date().toLocaleTimeString("tr-TR")} (ID: ${vault.settings.gistId})`;
+        updateCloudSyncUI("synced");
       } catch (err) {
-        toast(`Gist eşitleme hatası: ${err.message}`, "error");
+        updateCloudSyncUI("idle");
+        toast(`Bulut eşitleme hatası: ${err.message}`, "error");
       }
+    } else {
+      updateCloudSyncUI(vault.settings.gistToken && vault.settings.gistId ? "synced" : "idle");
+    }
+  }
+
+  async function smartSyncWithGist(silent = false) {
+    if (!vault || !sessionPassword || !vault.settings.gistToken || !vault.settings.gistId) return;
+    updateCloudSyncUI("syncing");
+    try {
+      const token = vault.settings.gistToken;
+      const gistId = vault.settings.gistId;
+      const localEnv = VaultCrypto.loadLocalEnvelope();
+      const cloudEnv = await VaultCrypto.pullFromGist(token, gistId);
+
+      const localTs = Date.parse(localEnv && localEnv.updatedAt) || 0;
+      const cloudTs = Date.parse(cloudEnv && cloudEnv.updatedAt) || 0;
+
+      if (cloudTs > localTs) {
+        const decrypted = await VaultCrypto.decryptVault(cloudEnv, sessionPassword);
+        vault = {
+          ...createEmptyVault(),
+          ...decrypted,
+          settings: {
+            ...createEmptyVault().settings,
+            ...(decrypted.settings || {}),
+            gistToken: token,
+            gistId,
+          },
+        };
+        VaultCrypto.saveLocalEnvelope(cloudEnv);
+        loadSettingsToForm();
+        renderAll();
+        $("gist-status-msg").textContent = `Diğer cihazdan güncellendi: ${new Date().toLocaleTimeString("tr-TR")}`;
+        toast("Diğer cihazdaki güncel veriler otomatik eşitlendi.", "success");
+      } else if (localTs > cloudTs) {
+        await VaultCrypto.pushToGist(localEnv, token, gistId);
+        $("gist-status-msg").textContent = `Buluta gönderildi: ${new Date().toLocaleTimeString("tr-TR")}`;
+        if (!silent) toast("Yerel verileriniz buluta eşitlendi.", "success");
+      } else {
+        $("gist-status-msg").textContent = `Bulutla güncel: ${new Date().toLocaleTimeString("tr-TR")}`;
+        if (!silent) toast("Tüm cihazlar zaten güncel.", "info");
+      }
+      updateCloudSyncUI("synced");
+    } catch (err) {
+      updateCloudSyncUI("idle");
+      if (!silent) toast(`Bulut eşitleme hatası: ${err.message}`, "error");
     }
   }
 
@@ -446,8 +510,9 @@
       $("auth-subtitle").textContent =
         "İlk kez giriş yapıyorsunuz. Devam etmek için bir ana şifre belirleyin.";
     } else if (mode === "unlock") {
-      $("auth-subtitle").textContent =
-        "Verileriniz bu cihazda AES-256 ile kilitli. Devam etmek için şifrenizi girin.";
+      $("auth-subtitle").textContent = pendingPairingBlob
+        ? "Cihaz eşleştirme bağlantısı algılandı. Verilerinizi bu cihaza indirmek için şifrenizi girin."
+        : "Verileriniz bu cihazda AES-256 ile kilitli. Devam etmek için şifrenizi girin.";
     } else {
       $("auth-subtitle").textContent =
         "Gizli GitHub Gist yedeğinizi bu cihaza indirin.";
@@ -481,14 +546,19 @@
     }
   }
 
-  async function enterUnlockedApp() {
+  async function enterUnlockedApp(skipCloudAutoPull = false) {
     $("auth-screen").classList.add("hidden");
     $("app-shell").classList.remove("hidden");
 
     populateAssetSelects();
     loadSettingsToForm();
+    updateCloudSyncUI(vault.settings.gistToken && vault.settings.gistId ? "synced" : "idle");
     renderAll();
     resetAutoLockTimer();
+
+    if (!skipCloudAutoPull && vault.settings.gistToken && vault.settings.gistId) {
+      smartSyncWithGist(true);
+    }
 
     await refreshRates(false);
     if (rateTimer) clearInterval(rateTimer);
@@ -1458,7 +1528,7 @@
       }
     });
 
-    // Unlock Vault Form
+    // Unlock Vault Form (also handles 1-tap encrypted #pair=... mobile pairing)
     $("unlock-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const pw = $("unlock-password").value;
@@ -1467,9 +1537,35 @@
 
       const btn = $("unlock-submit-btn");
       btn.disabled = true;
-      btn.textContent = "Kasa Açılıyor…";
+      btn.textContent = pendingPairingBlob ? "Cihaz Eşleştiriliyor…" : "Açılıyor…";
 
       try {
+        if (pendingPairingBlob) {
+          const creds = await VaultCrypto.decodePairingToken(pendingPairingBlob, pw);
+          const cloudEnv = await VaultCrypto.pullFromGist(creds.gistToken, creds.gistId);
+          const decrypted = await VaultCrypto.decryptVault(cloudEnv, pw);
+          vault = {
+            ...createEmptyVault(),
+            ...decrypted,
+            settings: {
+              ...createEmptyVault().settings,
+              ...(decrypted.settings || {}),
+              gistToken: creds.gistToken,
+              gistId: creds.gistId,
+            },
+          };
+          sessionPassword = pw;
+          VaultCrypto.saveLocalEnvelope(cloudEnv);
+          pendingPairingBlob = "";
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          }
+          $("unlock-password").value = "";
+          toast("Cihaz eşleştirildi ve tüm verileriniz yüklendi!", "success");
+          await enterUnlockedApp(true);
+          return;
+        }
+
         const envelope = VaultCrypto.loadLocalEnvelope();
         const decrypted = await VaultCrypto.decryptVault(envelope, pw);
         vault = {
@@ -1479,7 +1575,7 @@
         };
         sessionPassword = pw;
         $("unlock-password").value = "";
-        await enterUnlockedApp();
+        await enterUnlockedApp(false);
       } catch (err) {
         errEl.textContent = err.message || "Şifre hatalı.";
         errEl.classList.remove("hidden");
@@ -1541,6 +1637,7 @@
 
     $("refresh-rates-btn").addEventListener("click", () => refreshRates(false));
     $("markets-refresh-btn").addEventListener("click", () => refreshRates(false));
+    $("cloud-sync-btn").addEventListener("click", () => smartSyncWithGist(false));
 
     $("privacy-toggle-btn").addEventListener("click", () => {
       const on = document.body.classList.toggle("privacy-mode");
@@ -1858,7 +1955,7 @@
       e.target.value = "";
     });
 
-    // Settings: GitHub Gist Sync
+    // Settings: GitHub Gist Sync & 1-Tap Device Pairing Link
     $("gist-settings-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const token = $("gist-token-input").value.trim();
@@ -1867,38 +1964,56 @@
         toast("Lütfen gist izinli GitHub token girin.", "error");
         return;
       }
-      vault.settings.gistToken = token;
-      vault.settings.gistId = gistId;
-      await persistVault(true);
-      toast("Şifreli kasa gizli GitHub Gist'e eşitlendi!", "success");
+      const btn = $("gist-save-btn");
+      btn.disabled = true;
+      btn.textContent = "Eşitleniyor…";
+      try {
+        vault.settings.gistToken = token;
+        vault.settings.gistId = gistId;
+        await persistVault(true);
+        if (vault.settings.gistId) {
+          toast("Bulut eşitleme aktif! Artık eşleştirme linkini kopyalayıp telefonunuzda açabilirsiniz.", "success");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Bulut Eşitlemeyi Aktif Et";
+      }
     });
 
     $("gist-pull-btn").addEventListener("click", async () => {
       const token = $("gist-token-input").value.trim();
       const gistId = $("gist-id-input").value.trim();
       if (!token || !gistId) {
-        toast("Gist'ten çekmek için Token ve Gist ID girin.", "error");
+        toast("Önce bulut eşitlemeyi aktif edin (Token ve Gist ID gerekli).", "error");
+        return;
+      }
+      vault.settings.gistToken = token;
+      vault.settings.gistId = gistId;
+      await smartSyncWithGist(false);
+    });
+
+    $("copy-pair-link-btn").addEventListener("click", async () => {
+      if (!vault || !vault.settings.gistToken || !vault.settings.gistId || !sessionPassword) {
+        toast("Önce bulut eşitlemeyi aktif edin.", "error");
         return;
       }
       try {
-        const envelope = await VaultCrypto.pullFromGist(token, gistId);
-        const decrypted = await VaultCrypto.decryptVault(envelope, sessionPassword);
-        vault = {
-          ...createEmptyVault(),
-          ...decrypted,
-          settings: {
-            ...createEmptyVault().settings,
-            ...(decrypted.settings || {}),
-            gistToken: token,
-            gistId,
-          },
-        };
-        VaultCrypto.saveLocalEnvelope(envelope);
-        loadSettingsToForm();
-        renderAll();
-        toast("Gizli Gist'teki güncel veriler yüklendi.", "success");
+        const pairToken = await VaultCrypto.encodePairingToken(
+          vault.settings.gistToken,
+          vault.settings.gistId,
+          sessionPassword
+        );
+        const baseUrl = window.location.origin + window.location.pathname;
+        const pairUrl = `${baseUrl}#pair=${encodeURIComponent(pairToken)}`;
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(pairUrl);
+          toast("Şifreli eşleştirme linki kopyalandı! Kendinize gönderip telefonunuzda açın.", "success");
+        } else {
+          window.prompt("Aşağıdaki şifreli eşleştirme linkini kopyalayın:", pairUrl);
+        }
       } catch (err) {
-        toast(err.message, "error");
+        toast(err.message || "Eşleştirme linki oluşturulamadı.", "error");
       }
     });
 
@@ -1965,7 +2080,12 @@
     const savedTheme = localStorage.getItem(THEME_KEY) || "dark";
     applyTheme(savedTheme);
 
-    if (VaultCrypto.hasLocalVault()) {
+    const hash = window.location.hash || "";
+    if (hash.startsWith("#pair=") && hash.length > 10) {
+      pendingPairingBlob = decodeURIComponent(hash.slice(6));
+      showAuthView("unlock");
+      setTimeout(() => $("unlock-password").focus(), 40);
+    } else if (VaultCrypto.hasLocalVault()) {
       showAuthView("unlock");
       setTimeout(() => $("unlock-password").focus(), 40);
     } else {

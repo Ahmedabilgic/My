@@ -1424,6 +1424,41 @@ button, input, select {
   flex-wrap: wrap;
 }
 
+.cloud-sync-btn.synced {
+  color: var(--positive);
+  border-color: rgba(52, 179, 131, 0.35);
+}
+
+.cloud-sync-btn.syncing {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+.inline-ext-link {
+  color: var(--gold);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.inline-ext-link:hover {
+  text-decoration: underline;
+}
+
+.pairing-box {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--gold-soft);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+}
+
+.pairing-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 5px;
+}
+
 /* ==========================================================================
    Modal
    ========================================================================== */
