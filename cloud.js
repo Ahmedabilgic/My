@@ -1,7 +1,6 @@
 /**
- * My — Firebase Auth + Firestore Zero-Knowledge Cloud Vault Module
- * Only existing users created in Firebase Console can sign in (no public sign-up).
- * All portfolio data is encrypted client-side with AES-256-GCM before being written to Firestore.
+ * My — Firebase Auth (Google + Email/Password) & Real-Time Firestore Cloud Vault
+ * Security is enforced server-side by Firestore Security Rules (single-owner Gmail whitelist).
  */
 
 const CloudVault = (() => {
@@ -28,8 +27,8 @@ const CloudVault = (() => {
     }
     auth = firebase.auth();
     db = firebase.firestore();
-    // Keep auth in memory/session so closing browser requires password again
-    auth.setPersistence(firebase.auth.Auth.Persistence.NONE).catch(() => {});
+    // Session persistence: survives page refresh & mobile Google redirect, locks when browser closes
+    auth.setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(() => {});
     return true;
   }
 
@@ -46,6 +45,12 @@ const CloudVault = (() => {
     if (code === "auth/invalid-email") {
       return "Geçerli bir e-posta adresi girin.";
     }
+    if (code === "auth/popup-closed-by-user") {
+      return "Google giriş penceresi kapatıldı.";
+    }
+    if (code === "auth/unauthorized-domain") {
+      return "Bu alan adı Firebase Authorized Domains listesinde değil (ahmedabilgic.github.io ekleyin).";
+    }
     if (code === "auth/too-many-requests") {
       return "Çok fazla hatalı deneme yapıldı. Lütfen biraz bekleyin.";
     }
@@ -56,12 +61,12 @@ const CloudVault = (() => {
       return "Güvenlik için lütfen çıkış yapıp tekrar giriş yaptıktan sonra şifrenizi değiştirin.";
     }
     if (code === "permission-denied") {
-      return "Firestore erişim izni reddedildi. Firebase Console → Firestore → Rules kuralının yayınlandığından emin olun.";
+      return "Bu Google hesabı yetkili değil (veya Firestore kuralları erişime izin vermiyor).";
     }
     return (err && err.message) || "Bulut bağlantı hatası.";
   }
 
-  async function signIn(email, password) {
+  async function signInWithEmail(email, password) {
     ensureInit();
     try {
       const cred = await auth.signInWithEmailAndPassword(email.trim(), password);
@@ -69,6 +74,42 @@ const CloudVault = (() => {
     } catch (err) {
       throw new Error(mapAuthError(err));
     }
+  }
+
+  async function signInWithGoogle() {
+    ensureInit();
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+    try {
+      const cred = await auth.signInWithPopup(provider);
+      return cred.user;
+    } catch (err) {
+      const code = (err && err.code) || "";
+      // Fallback to redirect on mobile/browsers that block popups
+      if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+        await auth.signInWithRedirect(provider);
+        return null;
+      }
+      throw new Error(mapAuthError(err));
+    }
+  }
+
+  async function checkRedirectOrSession() {
+    ensureInit();
+    try {
+      const redirectRes = await auth.getRedirectResult();
+      if (redirectRes && redirectRes.user) {
+        return redirectRes.user;
+      }
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+    return new Promise((resolve) => {
+      const unsub = auth.onAuthStateChanged((user) => {
+        unsub();
+        resolve(user || null);
+      });
+    });
   }
 
   async function signOut() {
@@ -86,35 +127,38 @@ const CloudVault = (() => {
     return auth ? auth.currentUser : null;
   }
 
-  async function loadEnvelope(uid) {
+  async function loadVaultDoc(uid) {
     ensureInit();
     try {
       const snap = await db.collection("vaults").doc(uid).get();
       if (!snap.exists) return null;
-      const data = snap.data();
-      return data && data.envelope ? data.envelope : null;
+      return snap.data() || null;
     } catch (err) {
-      throw new Error(mapAuthError(err));
+      const wrapped = new Error(mapAuthError(err));
+      wrapped.code = (err && err.code) || "";
+      throw wrapped;
     }
   }
 
-  async function saveEnvelope(uid, envelope, clientId) {
+  async function saveVaultDoc(uid, payload, clientId) {
     ensureInit();
     try {
       await db.collection("vaults").doc(uid).set(
         {
-          envelope,
-          updatedAt: envelope.updatedAt || new Date().toISOString(),
+          ...payload,
+          updatedAt: new Date().toISOString(),
           clientId: clientId || "",
         },
         { merge: true }
       );
     } catch (err) {
-      throw new Error(mapAuthError(err));
+      const wrapped = new Error(mapAuthError(err));
+      wrapped.code = (err && err.code) || "";
+      throw wrapped;
     }
   }
 
-  function listenEnvelope(uid, onUpdate) {
+  function listenVaultDoc(uid, onUpdate) {
     ensureInit();
     stopListening();
     unsubscribeSnapshot = db
@@ -124,12 +168,12 @@ const CloudVault = (() => {
         (snap) => {
           if (!snap.exists) return;
           const data = snap.data();
-          if (data && data.envelope) {
-            onUpdate(data.envelope, data.clientId || "");
+          if (data) {
+            onUpdate(data, data.clientId || "");
           }
         },
         () => {
-          // ignore background listener disconnects; manual sync still works
+          // ignore background disconnect errors
         }
       );
   }
@@ -157,12 +201,14 @@ const CloudVault = (() => {
   }
 
   return {
-    signIn,
+    signInWithEmail,
+    signInWithGoogle,
+    checkRedirectOrSession,
     signOut,
     currentUser,
-    loadEnvelope,
-    saveEnvelope,
-    listenEnvelope,
+    loadVaultDoc,
+    saveVaultDoc,
+    listenVaultDoc,
     stopListening,
     changePassword,
   };

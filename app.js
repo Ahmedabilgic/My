@@ -392,14 +392,38 @@
     }
   }
 
+  async function decodeCloudDoc(docData, password) {
+    if (!docData) return null;
+    if (docData.data && typeof docData.data === "object") {
+      return docData.data;
+    }
+    if (docData.envelope) {
+      if (password) {
+        return await VaultCrypto.decryptVault(docData.envelope, password);
+      }
+      const prevPw = window.prompt(
+        "Bulutta önceki şifrenizle şifrelenmiş veriniz bulundu. Google hesabınıza aktarmak için önceki şifrenizi bir kez girin:"
+      );
+      if (!prevPw) throw new Error("Önceki şifre girilmedi.");
+      return await VaultCrypto.decryptVault(docData.envelope, prevPw);
+    }
+    return null;
+  }
+
   async function persistVault(pushCloud = true) {
-    if (!vault || !sessionPassword || !sessionUser) return;
+    if (!vault || !sessionUser) return;
     if (!pushCloud) return;
 
     updateCloudSyncUI("syncing");
     try {
-      const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
-      await CloudVault.saveEnvelope(sessionUser.uid, envelope, CLIENT_ID);
+      let payload;
+      if (sessionPassword) {
+        const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
+        payload = { mode: "encrypted", envelope, data: null };
+      } else {
+        payload = { mode: "google", data: vault, envelope: null };
+      }
+      await CloudVault.saveVaultDoc(sessionUser.uid, payload, CLIENT_ID);
       const statusEl = $("cloud-status-msg");
       if (statusEl) {
         statusEl.textContent = `Bulutla eşitlendi • Son kayıt: ${new Date().toLocaleTimeString("tr-TR")}`;
@@ -412,16 +436,16 @@
   }
 
   async function pullCloudNow(silent = false) {
-    if (!sessionUser || !sessionPassword) return;
+    if (!sessionUser) return;
     updateCloudSyncUI("syncing");
     try {
-      const cloudEnv = await CloudVault.loadEnvelope(sessionUser.uid);
-      if (cloudEnv) {
-        const decrypted = await VaultCrypto.decryptVault(cloudEnv, sessionPassword);
+      const docData = await CloudVault.loadVaultDoc(sessionUser.uid);
+      const decoded = await decodeCloudDoc(docData, sessionPassword);
+      if (decoded) {
         vault = {
           ...createEmptyVault(),
-          ...decrypted,
-          settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
+          ...decoded,
+          settings: { ...createEmptyVault().settings, ...(decoded.settings || {}) },
         };
         loadSettingsToForm();
         renderAll();
@@ -439,15 +463,21 @@
   }
 
   function startLiveCloudListener() {
-    if (!sessionUser || !sessionPassword) return;
-    CloudVault.listenEnvelope(sessionUser.uid, async (envelope, fromClientId) => {
-      if (!sessionPassword || !sessionUser || fromClientId === CLIENT_ID) return;
+    if (!sessionUser) return;
+    CloudVault.listenVaultDoc(sessionUser.uid, async (docData, fromClientId) => {
+      if (!sessionUser || fromClientId === CLIENT_ID) return;
       try {
-        const decrypted = await VaultCrypto.decryptVault(envelope, sessionPassword);
+        let decoded = null;
+        if (docData.data && typeof docData.data === "object") {
+          decoded = docData.data;
+        } else if (docData.envelope && sessionPassword) {
+          decoded = await VaultCrypto.decryptVault(docData.envelope, sessionPassword);
+        }
+        if (!decoded) return;
         vault = {
           ...createEmptyVault(),
-          ...decrypted,
-          settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
+          ...decoded,
+          settings: { ...createEmptyVault().settings, ...(decoded.settings || {}) },
         };
         loadSettingsToForm();
         renderAll();
@@ -458,7 +488,7 @@
         updateCloudSyncUI("synced");
         toast("Diğer cihazdaki değişiklik anlık eşitlendi.", "info");
       } catch {
-        // ignore if password changed on another device
+        // ignore background decode mismatch
       }
     });
   }
@@ -1422,7 +1452,7 @@
   }
 
   async function importEncryptedFile(file) {
-    if (!file || !sessionUser || !sessionPassword) return;
+    if (!file || !sessionUser) return;
     try {
       const text = await file.text();
       const envelope = JSON.parse(text);
@@ -1430,12 +1460,18 @@
         throw new Error("Geçerli bir .kasa şifreli yedek dosyası değil.");
       }
       let decrypted;
-      try {
-        decrypted = await VaultCrypto.decryptVault(envelope, sessionPassword);
-      } catch {
-        const oldPw = window.prompt("Bu yedek dosyası farklı bir şifreyle oluşturulmuş. Yedek şifresini girin:");
-        if (!oldPw) return;
-        decrypted = await VaultCrypto.decryptVault(envelope, oldPw);
+      if (sessionPassword) {
+        try {
+          decrypted = await VaultCrypto.decryptVault(envelope, sessionPassword);
+        } catch {
+          const oldPw = window.prompt("Bu yedek dosyası farklı bir şifreyle oluşturulmuş. Yedek şifresini girin:");
+          if (!oldPw) return;
+          decrypted = await VaultCrypto.decryptVault(envelope, oldPw);
+        }
+      } else {
+        const bakPw = window.prompt("Şifreli yedek dosyasının şifresini girin:");
+        if (!bakPw) return;
+        decrypted = await VaultCrypto.decryptVault(envelope, bakPw);
       }
       vault = {
         ...createEmptyVault(),
@@ -1449,6 +1485,65 @@
     } catch (err) {
       toast(err.message || "Yedek dosyası açılamadı.", "error");
     }
+  }
+
+  async function finishCloudLogin(user, password = null) {
+    sessionUser = user;
+    sessionPassword = password;
+
+    let docData;
+    try {
+      docData = await CloudVault.loadVaultDoc(user.uid);
+    } catch (err) {
+      await CloudVault.signOut();
+      sessionUser = null;
+      sessionPassword = null;
+      throw err;
+    }
+
+    if (docData && (docData.data || docData.envelope)) {
+      const hadOnlyEnvelope = Boolean(docData.envelope && !docData.data);
+      const decoded = await decodeCloudDoc(docData, password);
+      vault = {
+        ...createEmptyVault(),
+        ...decoded,
+        settings: { ...createEmptyVault().settings, ...(decoded.settings || {}) },
+      };
+      // If user migrated from encrypted envelope to 1-click Google mode, persist clean cloud copy
+      if (hadOnlyEnvelope && !password) {
+        await persistVault(true);
+        toast("Önceki verileriniz Google hesabınıza aktarıldı!", "success");
+      }
+    } else {
+      // First time in Firestore: if same password matches legacy local vault, auto-migrate
+      let migrated = false;
+      if (password && VaultCrypto.hasLocalVault()) {
+        try {
+          const localEnv = VaultCrypto.loadLocalEnvelope();
+          const decLocal = await VaultCrypto.decryptVault(localEnv, password);
+          vault = {
+            ...createEmptyVault(),
+            ...decLocal,
+            settings: { ...createEmptyVault().settings, ...(decLocal.settings || {}) },
+          };
+          await persistVault(true);
+          VaultCrypto.clearLocalVault();
+          migrated = true;
+        } catch {
+          vault = createEmptyVault();
+          await persistVault(true);
+        }
+      } else {
+        vault = createEmptyVault();
+        await persistVault(true);
+      }
+      if (migrated) {
+        toast("Bu bilgisayardaki tüm verileriniz otomatik olarak buluta aktarıldı!", "success");
+      }
+    }
+
+    $("login-password").value = "";
+    await enterUnlockedApp();
   }
 
   // =========================================================================
@@ -1477,6 +1572,40 @@
       });
     });
 
+    // Toggle secondary email/password form
+    $("toggle-email-login-btn").addEventListener("click", () => {
+      const form = $("login-form");
+      const opening = form.classList.contains("hidden");
+      form.classList.toggle("hidden", !opening);
+      if (opening) {
+        if ($("login-email").value) $("login-password").focus();
+        else $("login-email").focus();
+      }
+    });
+
+    // 1-Click Google Sign-In
+    $("google-login-btn").addEventListener("click", async () => {
+      const errEl = $("login-error");
+      errEl.classList.add("hidden");
+      const btn = $("google-login-btn");
+      btn.disabled = true;
+      const origHtml = btn.innerHTML;
+      btn.textContent = "Google ile bağlanılıyor…";
+
+      try {
+        const user = await CloudVault.signInWithGoogle();
+        if (user) {
+          await finishCloudLogin(user, null);
+        }
+      } catch (err) {
+        errEl.textContent = err.message || "Google ile giriş yapılamadı.";
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = origHtml;
+      }
+    });
+
     // Firebase Email + Password Login Form
     $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1490,78 +1619,15 @@
       btn.textContent = "Giriş Yapılıyor…";
 
       try {
-        const user = await CloudVault.signIn(email, pw);
+        const user = await CloudVault.signInWithEmail(email, pw);
         localStorage.setItem(LAST_EMAIL_KEY, email);
-        sessionUser = user;
-        sessionPassword = pw;
-
-        const cloudEnv = await CloudVault.loadEnvelope(user.uid);
-        if (cloudEnv) {
-          try {
-            const decrypted = await VaultCrypto.decryptVault(cloudEnv, pw);
-            vault = {
-              ...createEmptyVault(),
-              ...decrypted,
-              settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
-            };
-          } catch {
-            // Password may have been reset from Firebase Console; ask previous encryption password
-            const prevPw = window.prompt(
-              "Buluttaki veriniz önceki şifrenizle şifrelenmiş. Çözmek için önceki şifrenizi girin:"
-            );
-            if (!prevPw) {
-              await CloudVault.signOut();
-              sessionUser = null;
-              sessionPassword = null;
-              throw new Error("Veri çözülemedi.");
-            }
-            const decrypted = await VaultCrypto.decryptVault(cloudEnv, prevPw);
-            vault = {
-              ...createEmptyVault(),
-              ...decrypted,
-              settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
-            };
-            await persistVault(true);
-            toast("Veriniz yeni şifrenizle yeniden şifrelendi.", "success");
-          }
-        } else {
-          // First login on Firebase: auto-migrate existing local vault if same password!
-          let migrated = false;
-          if (VaultCrypto.hasLocalVault()) {
-            try {
-              const localEnv = VaultCrypto.loadLocalEnvelope();
-              const decLocal = await VaultCrypto.decryptVault(localEnv, pw);
-              vault = {
-                ...createEmptyVault(),
-                ...decLocal,
-                settings: { ...createEmptyVault().settings, ...(decLocal.settings || {}) },
-              };
-              await persistVault(true);
-              VaultCrypto.clearLocalVault();
-              migrated = true;
-            } catch {
-              // Different local password — user can migrate via Settings > Eski Yerel Kayıt
-              vault = createEmptyVault();
-              await persistVault(true);
-            }
-          } else {
-            vault = createEmptyVault();
-            await persistVault(true);
-          }
-
-          if (migrated) {
-            toast("Bu bilgisayardaki tüm verileriniz otomatik olarak buluta aktarıldı!", "success");
-          }
-        }
-
-        $("login-password").value = "";
-        await enterUnlockedApp();
+        await finishCloudLogin(user, pw);
       } catch (err) {
         errEl.textContent = err.message || "Giriş yapılamadı.";
         errEl.classList.remove("hidden");
       } finally {
         btn.disabled = false;
-        btn.textContent = "Giriş Yap";
+        btn.textContent = "E-posta ile Giriş Yap";
       }
     });
 
@@ -1901,10 +1967,17 @@
 
     // Settings: Encrypted Backup Download / Upload
     $("download-backup-btn").addEventListener("click", async () => {
-      const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
+      const pw =
+        sessionPassword ||
+        window.prompt("İndirilecek şifreli .kasa yedeği için bir şifre belirleyin (en az 6 karakter):");
+      if (!pw || pw.length < 6) {
+        if (pw !== null) toast("Yedek şifresi en az 6 karakter olmalıdır.", "error");
+        return;
+      }
+      const envelope = await VaultCrypto.encryptVault(vault, pw);
       downloadFile(
         JSON.stringify(envelope, null, 2),
-        `birikim-kasasi-yedek-${todayISO()}.kasa.json`,
+        `my-yedek-${todayISO()}.kasa.json`,
         "application/json"
       );
       toast("AES-256 şifreli yedek dosyası indirildi.", "success");
@@ -1962,9 +2035,13 @@
       toast("Eski yerel kayıt temizlendi.", "info");
     });
 
-    // Settings: Change Firebase Auth Password + Re-encrypt Cloud Vault
+    // Settings: Change Password (for Email/Password logins)
     $("change-pw-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!sessionPassword) {
+        toast("Google hesabıyla giriş yaptınız; şifrenizi Google Hesabınızdan yönetebilirsiniz.", "info");
+        return;
+      }
       const cur = $("current-pw-input").value;
       const next = $("new-pw-input").value;
       const next2 = $("new-pw-confirm-input").value;
@@ -2026,19 +2103,28 @@
     });
   }
 
-  function init() {
+  async function init() {
     const savedTheme = localStorage.getItem(THEME_KEY) || "dark";
     applyTheme(savedTheme);
 
     const lastEmail = localStorage.getItem(LAST_EMAIL_KEY) || "";
     if (lastEmail) {
       $("login-email").value = lastEmail;
-      setTimeout(() => $("login-password").focus(), 40);
-    } else {
-      setTimeout(() => $("login-email").focus(), 40);
     }
 
     bindEvents();
+
+    // Handle returning Google redirect sign-in or active browser tab session
+    try {
+      const activeUser = await CloudVault.checkRedirectOrSession();
+      if (activeUser && activeUser.providerData.some((p) => p.providerId === "google.com")) {
+        await finishCloudLogin(activeUser, null);
+      }
+    } catch (err) {
+      const errEl = $("login-error");
+      errEl.textContent = err.message || "Giriş tamamlanamadı.";
+      errEl.classList.remove("hidden");
+    }
   }
 
   document.addEventListener("DOMContentLoaded", init);
