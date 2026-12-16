@@ -455,8 +455,8 @@
 
     if (own) {
       const listEl = $("shared-members-list");
-      const copyBtn = $("share-copy-invite-btn");
-      copyBtn.classList.toggle("hidden", ownSharedWith.length === 0);
+      const inviteActions = $("share-invite-actions");
+      if (inviteActions) inviteActions.classList.toggle("hidden", ownSharedWith.length === 0);
       if (ownSharedWith.length === 0) {
         listEl.innerHTML = `<div class="muted-copy">Henüz kimseyle paylaşılmadı. Sadece siz erişebilirsiniz.</div>`;
       } else {
@@ -3251,11 +3251,20 @@
       }
     });
 
+    const buildInviteMessage = () =>
+      `Ortak portföyümüze seni de ekledim: https://ahmedabilgic.github.io/My/ — Kendi e-postan (Gmail) ile giriş yapınca ortak kasamız otomatik açılacak.`;
+
+    $("share-whatsapp-btn").addEventListener("click", () => {
+      const msg = buildInviteMessage();
+      const waUrl = `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(waUrl, "_blank", "noopener,noreferrer");
+    });
+
     $("share-copy-invite-btn").addEventListener("click", async () => {
-      const msg = `Ortak portföyümüze seni de ekledim: https://ahmedabilgic.github.io/My/ — Kendi e-postan (Gmail) ile giriş yapınca ortak kasamız otomatik açılacak.`;
+      const msg = buildInviteMessage();
       try {
         await navigator.clipboard.writeText(msg);
-        toast("Davet mesajı panoya kopyalandı, WhatsApp'tan gönderebilirsin!", "success");
+        toast("Davet mesajı panoya kopyalandı!", "success");
       } catch {
         window.prompt("Aşağıdaki davet mesajını kopyalayıp gönderebilirsiniz:", msg);
       }

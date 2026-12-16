@@ -865,6 +865,37 @@ html[data-theme="light"] .btn-google {
   min-width: 0;
 }
 
+.share-invite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.btn-whatsapp {
+  background: rgba(37, 211, 102, 0.14);
+  border-color: rgba(37, 211, 102, 0.4);
+  color: #25d366;
+}
+
+.btn-whatsapp:hover:not(:disabled) {
+  background: #25d366;
+  border-color: #25d366;
+  color: #0b1410;
+}
+
+html[data-theme="light"] .btn-whatsapp {
+  background: rgba(22, 163, 74, 0.1);
+  border-color: rgba(22, 163, 74, 0.35);
+  color: #15803d;
+}
+
+html[data-theme="light"] .btn-whatsapp:hover:not(:disabled) {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
 /* Live Ticker Bar */
 .ticker-bar {
   border-top: 1px solid var(--border);
