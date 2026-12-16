@@ -155,7 +155,6 @@ const LedgerIO = (() => {
 
   // Asset pattern matcher (ordered most-specific first)
   const ASSET_PATTERNS = [
-    { id: "BILEZIK22", re: /(?:22\s*ayar(?:\s*bilezik)?|bilezik)/i },
     { id: "CUMHURIYETALTINI", re: /(?:cumhuriyet(?:\s*altin\w*)?|ata\s*altin\w*|\bata\b)/i },
     { id: "CEYREKALTIN", re: /(?:ceyrek(?:\s*altin\w*)?)/i },
     { id: "YARIMALTIN", re: /(?:yarim(?:\s*altin\w*)?)/i },
@@ -381,7 +380,7 @@ const LedgerIO = (() => {
     const clean = String(raw || "").trim().toUpperCase();
     const validIds = [
       "GRA", "CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI",
-      "BILEZIK22", "USD", "EUR", "GBP", "CHF", "GUMUS",
+      "USD", "EUR", "GBP", "CHF", "GUMUS",
       "BTC", "ETH", "USDT", "VADELI", "TRY",
     ];
     if (validIds.includes(clean)) return clean;

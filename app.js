@@ -26,7 +26,6 @@
     "YARIMALTIN",
     "TAMALTIN",
     "CUMHURIYETALTINI",
-    "BILEZIK22",
   ]);
 
   let displayCurrency = "TRY";
@@ -1710,7 +1709,7 @@
       .join("");
 
     const pickerGroups = [
-      ["GRA", "CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI", "BILEZIK22", "GUMUS"],
+      ["GRA", "CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI", "GUMUS"],
       ["USD", "EUR", "GBP", "CHF"],
       ["BTC", "ETH", "USDT"],
       ["VADELI", "TRY"],
