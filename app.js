@@ -435,10 +435,10 @@
 
     if (mode === "setup") {
       $("auth-subtitle").textContent =
-        "İlk kez giriş yapıyorsunuz. Birikimlerinizi şifrelemek için bir ana şifre belirleyin.";
+        "İlk kez giriş yapıyorsunuz. Devam etmek için bir ana şifre belirleyin.";
     } else if (mode === "unlock") {
       $("auth-subtitle").textContent =
-        "Kasanız bu cihazda AES-256 ile kilitli. Devam etmek için ana şifrenizi girin.";
+        "Verileriniz bu cihazda AES-256 ile kilitli. Devam etmek için şifrenizi girin.";
     } else {
       $("auth-subtitle").textContent =
         "Gizli GitHub Gist yedeğinizi bu cihaza indirin.";
