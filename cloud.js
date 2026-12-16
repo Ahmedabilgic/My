@@ -45,6 +45,12 @@ const CloudVault = (() => {
     if (code === "auth/invalid-email") {
       return "Geçerli bir e-posta adresi girin.";
     }
+    if (code === "auth/email-already-in-use") {
+      return "Bu e-posta adresi zaten kayıtlı. Giriş Yap sekmesinden devam edebilirsiniz.";
+    }
+    if (code === "auth/weak-password") {
+      return "Şifre en az 6 karakter olmalıdır.";
+    }
     if (code === "auth/popup-closed-by-user") {
       return "Google giriş penceresi kapatıldı.";
     }
@@ -61,7 +67,7 @@ const CloudVault = (() => {
       return "Güvenlik için lütfen çıkış yapıp tekrar giriş yaptıktan sonra şifrenizi değiştirin.";
     }
     if (code === "permission-denied") {
-      return "Bu Google hesabı yetkili değil (veya Firestore kuralları erişime izin vermiyor).";
+      return "Firestore erişim izni reddedildi. Lütfen güvenlik kurallarını kontrol edin.";
     }
     return (err && err.message) || "Bulut bağlantı hatası.";
   }
@@ -71,6 +77,25 @@ const CloudVault = (() => {
     try {
       const cred = await auth.signInWithEmailAndPassword(email.trim(), password);
       return cred.user;
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  }
+
+  async function signUpWithEmail(email, password) {
+    ensureInit();
+    try {
+      const cred = await auth.createUserWithEmailAndPassword(email.trim(), password);
+      return cred.user;
+    } catch (err) {
+      throw new Error(mapAuthError(err));
+    }
+  }
+
+  async function sendPasswordReset(email) {
+    ensureInit();
+    try {
+      await auth.sendPasswordResetEmail(email.trim());
     } catch (err) {
       throw new Error(mapAuthError(err));
     }
@@ -202,6 +227,8 @@ const CloudVault = (() => {
 
   return {
     signInWithEmail,
+    signUpWithEmail,
+    sendPasswordReset,
     signInWithGoogle,
     checkRedirectOrSession,
     signOut,

@@ -10,11 +10,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=20261216h" />
+  <link rel="stylesheet" href="./style.css?v=20261216i" />
 </head>
 <body>
 
-  <!-- ==================== LOGIN SCREEN (GOOGLE + EMAIL) ==================== -->
+  <!-- ==================== LOGIN & REGISTER SCREEN (GOOGLE + EMAIL) ==================== -->
   <section id="auth-screen" class="auth-screen" aria-label="Giriş">
     <div class="auth-shell">
       <div class="auth-card">
@@ -29,7 +29,7 @@
 
         <h1 class="auth-title">My</h1>
         <p id="auth-subtitle" class="auth-subtitle">
-          Devam etmek için yetkili Google hesabınızla giriş yapın.
+          Kişisel portföyünüze giriş yapın veya ücretsiz hesap oluşturun.
         </p>
 
         <div class="auth-form">
@@ -40,24 +40,32 @@
               <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.29V6.62H1.28a12 12 0 0 0 0 10.76l4-3.09z"/>
               <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.09c.95-2.84 3.6-4.95 6.72-4.95z"/>
             </svg>
-            <span>Google ile Giriş Yap</span>
+            <span>Google ile Devam Et</span>
           </button>
 
-          <p id="login-error" class="form-error hidden" role="alert"></p>
+          <div class="auth-divider"><span>veya e-posta ile</span></div>
 
-          <div class="auth-divider">
-            <button type="button" id="toggle-email-login-btn" class="link-btn">veya e-posta ve şifre ile giriş</button>
+          <div class="auth-mode-tabs" id="auth-mode-tabs" role="tablist" aria-label="Giriş veya Kayıt">
+            <button type="button" class="auth-mode-btn active" data-auth-mode="login" role="tab" aria-selected="true">Giriş Yap</button>
+            <button type="button" class="auth-mode-btn" data-auth-mode="register" role="tab" aria-selected="false">Kayıt Ol</button>
           </div>
+
+          <p id="login-error" class="form-error hidden" role="alert"></p>
+          <p id="login-info" class="form-success hidden" role="status"></p>
         </div>
 
-        <form id="login-form" class="auth-form hidden" style="margin-top:14px;" autocomplete="on">
+        <!-- EMAIL LOGIN FORM -->
+        <form id="login-form" class="auth-form" style="margin-top:14px;" autocomplete="on">
           <div class="field">
             <label for="login-email">E-posta</label>
             <input id="login-email" type="email" required placeholder="ornek@gmail.com" autocomplete="username" />
           </div>
 
           <div class="field">
-            <label for="login-password">Şifre</label>
+            <label for="login-password">
+              <span>Şifre</span>
+              <button type="button" id="forgot-pw-btn" class="link-btn-xs">Şifremi Unuttum</button>
+            </label>
             <div class="input-with-action">
               <input id="login-password" type="password" required placeholder="Şifrenizi girin" autocomplete="current-password" />
               <button type="button" class="icon-btn-inline" data-toggle-pw="login-password" aria-label="Şifreyi göster">Göster</button>
@@ -65,7 +73,37 @@
           </div>
 
           <button type="submit" id="login-submit-btn" class="btn btn-primary btn-full">
-            E-posta ile Giriş Yap
+            Giriş Yap
+          </button>
+        </form>
+
+        <!-- EMAIL REGISTER FORM -->
+        <form id="register-form" class="auth-form hidden" style="margin-top:14px;" autocomplete="on">
+          <div class="field">
+            <label for="reg-email">E-posta</label>
+            <input id="reg-email" type="email" required placeholder="ornek@gmail.com" autocomplete="email" />
+          </div>
+
+          <div class="field">
+            <label for="reg-password">Şifre Belirleyin (en az 6 karakter)</label>
+            <div class="input-with-action">
+              <input id="reg-password" type="password" minlength="6" required placeholder="En az 6 karakter" autocomplete="new-password" />
+              <button type="button" class="icon-btn-inline" data-toggle-pw="reg-password" aria-label="Şifreyi göster">Göster</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="reg-password-confirm">Şifre Tekrar</label>
+            <input id="reg-password-confirm" type="password" minlength="6" required placeholder="Şifrenizi doğrulayın" autocomplete="new-password" />
+          </div>
+
+          <label class="checkbox-row">
+            <input id="reg-sample-data" type="checkbox" />
+            <span>Örnek verilerle başlat (sistemi incelemek için)</span>
+          </label>
+
+          <button type="submit" id="reg-submit-btn" class="btn btn-primary btn-full">
+            Ücretsiz Hesap Oluştur
           </button>
         </form>
 
@@ -74,7 +112,7 @@
             <path d="M10 2.5L4 5v4.5c0 3.7 2.55 7.15 6 8 3.45-.85 6-4.3 6-8V5l-6-2.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
             <path d="M7.5 10.2l1.7 1.7 3.5-3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
-          <span>Yalnızca yetkili Google hesabı erişebilir. Tüm cihazlar anlık otomatik eşitlenir.</span>
+          <span>Her kullanıcının verisi yalnızca kendi hesabına özel saklanır ve tüm cihazlarda anlık eşitlenir.</span>
         </div>
       </div>
     </div>
@@ -727,10 +765,10 @@
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
 
-  <script src="./crypto.js?v=20261216h"></script>
-  <script src="./cloud.js?v=20261216h"></script>
-  <script src="./rates.js?v=20261216h"></script>
-  <script src="./importer.js?v=20261216h"></script>
-  <script src="./app.js?v=20261216h"></script>
+  <script src="./crypto.js?v=20261216i"></script>
+  <script src="./cloud.js?v=20261216i"></script>
+  <script src="./rates.js?v=20261216i"></script>
+  <script src="./importer.js?v=20261216i"></script>
+  <script src="./app.js?v=20261216i"></script>
 </body>
 </html>

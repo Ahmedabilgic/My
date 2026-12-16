@@ -416,14 +416,11 @@
 
     updateCloudSyncUI("syncing");
     try {
-      let payload;
-      if (sessionPassword) {
-        const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
-        payload = { mode: "encrypted", envelope, data: null };
-      } else {
-        payload = { mode: "google", data: vault, envelope: null };
-      }
-      await CloudVault.saveVaultDoc(sessionUser.uid, payload, CLIENT_ID);
+      await CloudVault.saveVaultDoc(
+        sessionUser.uid,
+        { mode: "cloud", data: vault, envelope: null },
+        CLIENT_ID
+      );
       const statusEl = $("cloud-status-msg");
       if (statusEl) {
         statusEl.textContent = `Bulutla eşitlendi • Son kayıt: ${new Date().toLocaleTimeString("tr-TR")}`;
@@ -1572,21 +1569,28 @@
       });
     });
 
-    // Toggle secondary email/password form
-    $("toggle-email-login-btn").addEventListener("click", () => {
-      const form = $("login-form");
-      const opening = form.classList.contains("hidden");
-      form.classList.toggle("hidden", !opening);
-      if (opening) {
-        if ($("login-email").value) $("login-password").focus();
-        else $("login-email").focus();
-      }
+    // Auth mode tabs: Giriş Yap / Kayıt Ol
+    $("auth-mode-tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-auth-mode]");
+      if (!btn) return;
+      const mode = btn.dataset.authMode;
+      document.querySelectorAll(".auth-mode-btn").forEach((b) => {
+        const active = b.dataset.authMode === mode;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      $("login-form").classList.toggle("hidden", mode !== "login");
+      $("register-form").classList.toggle("hidden", mode !== "register");
+      $("login-error").classList.add("hidden");
+      $("login-info").classList.add("hidden");
     });
 
-    // 1-Click Google Sign-In
+    // 1-Click Google Sign-In / Sign-Up
     $("google-login-btn").addEventListener("click", async () => {
       const errEl = $("login-error");
+      const infoEl = $("login-info");
       errEl.classList.add("hidden");
+      infoEl.classList.add("hidden");
       const btn = $("google-login-btn");
       btn.disabled = true;
       const origHtml = btn.innerHTML;
@@ -1606,13 +1610,40 @@
       }
     });
 
+    // Forgot Password Reset Email
+    $("forgot-pw-btn").addEventListener("click", async () => {
+      const email = $("login-email").value.trim();
+      const errEl = $("login-error");
+      const infoEl = $("login-info");
+      errEl.classList.add("hidden");
+      infoEl.classList.add("hidden");
+
+      if (!email) {
+        errEl.textContent = "Şifre sıfırlama bağlantısı göndermek için önce e-posta adresinizi yazın.";
+        errEl.classList.remove("hidden");
+        $("login-email").focus();
+        return;
+      }
+
+      try {
+        await CloudVault.sendPasswordReset(email);
+        infoEl.textContent = `Şifre sıfırlama bağlantısı ${email} adresine gönderildi (spam klasörünü de kontrol edin).`;
+        infoEl.classList.remove("hidden");
+      } catch (err) {
+        errEl.textContent = err.message || "Sıfırlama e-postası gönderilemedi.";
+        errEl.classList.remove("hidden");
+      }
+    });
+
     // Firebase Email + Password Login Form
     $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = $("login-email").value.trim();
       const pw = $("login-password").value;
       const errEl = $("login-error");
+      const infoEl = $("login-info");
       errEl.classList.add("hidden");
+      infoEl.classList.add("hidden");
 
       const btn = $("login-submit-btn");
       btn.disabled = true;
@@ -1627,7 +1658,56 @@
         errEl.classList.remove("hidden");
       } finally {
         btn.disabled = false;
-        btn.textContent = "E-posta ile Giriş Yap";
+        btn.textContent = "Giriş Yap";
+      }
+    });
+
+    // Firebase Email + Password Register Form
+    $("register-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = $("reg-email").value.trim();
+      const pw = $("reg-password").value;
+      const pw2 = $("reg-password-confirm").value;
+      const errEl = $("login-error");
+      const infoEl = $("login-info");
+      errEl.classList.add("hidden");
+      infoEl.classList.add("hidden");
+
+      if (pw.length < 6) {
+        errEl.textContent = "Şifre en az 6 karakter olmalıdır.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      if (pw !== pw2) {
+        errEl.textContent = "Girilen şifreler birbiriyle eşleşmiyor.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+
+      const btn = $("reg-submit-btn");
+      btn.disabled = true;
+      btn.textContent = "Hesap Oluşturuluyor…";
+
+      try {
+        const user = await CloudVault.signUpWithEmail(email, pw);
+        localStorage.setItem(LAST_EMAIL_KEY, email);
+        sessionUser = user;
+        sessionPassword = pw;
+        vault = createEmptyVault();
+        if ($("reg-sample-data").checked) {
+          vault.transactions = createSampleTransactions();
+        }
+        await persistVault(true);
+        $("reg-password").value = "";
+        $("reg-password-confirm").value = "";
+        toast("Hesabınız oluşturuldu! Hoş geldiniz.", "success");
+        await enterUnlockedApp();
+      } catch (err) {
+        errEl.textContent = err.message || "Hesap oluşturulamadı.";
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Ücretsiz Hesap Oluştur";
       }
     });
 
@@ -2117,7 +2197,7 @@
     // Handle returning Google redirect sign-in or active browser tab session
     try {
       const activeUser = await CloudVault.checkRedirectOrSession();
-      if (activeUser && activeUser.providerData.some((p) => p.providerId === "google.com")) {
+      if (activeUser) {
         await finishCloudLogin(activeUser, null);
       }
     } catch (err) {
