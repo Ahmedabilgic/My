@@ -598,22 +598,40 @@
   function renderTicker() {
     const strip = $("ticker-strip");
     const items = RateEngine.ASSETS.filter((a) => a.ticker);
-    strip.innerHTML = items
-      .map((a) => {
-        const q = rateBundle.rates[a.id] || { buying: 0, selling: 0, change: 0 };
-        const price = getPrice(a.id);
-        const ch = Number(q.change) || 0;
-        const cls = ch > 0 ? "up" : ch < 0 ? "down" : "flat";
-        const chText = ch !== 0 ? `${ch > 0 ? "+" : ""}%${fmtNum(ch, 2)}` : "%0,00";
-        return `
-          <div class="ticker-item">
-            <span class="ticker-label">${escapeHtml(a.short)}</span>
-            <span class="ticker-price">${fmtNum(price, 2)} ₺</span>
-            <span class="ticker-change ${cls}">${chText}</span>
-          </div>
-        `;
-      })
-      .join("");
+    const makeTickerHtml = (label, priceStr, change) => {
+      const ch = Number(change) || 0;
+      const cls = ch > 0 ? "up" : ch < 0 ? "down" : "flat";
+      const chText = ch !== 0 ? `${ch > 0 ? "+" : ""}%${fmtNum(ch, 2)}` : "%0,00";
+      return `
+        <div class="ticker-item">
+          <span class="ticker-label">${escapeHtml(label)}</span>
+          <span class="ticker-price">${priceStr}</span>
+          <span class="ticker-change ${cls}">${chText}</span>
+        </div>
+      `;
+    };
+
+    const parts = [];
+    for (const a of items) {
+      const q = rateBundle.rates[a.id] || { buying: 0, selling: 0, change: 0 };
+      const price = getPrice(a.id);
+      parts.push(makeTickerHtml(a.short, `${fmtNum(price, 2)} ₺`, q.change));
+
+      if (a.id === "GRA") {
+        const ons = rateBundle.rates.ONS || RateEngine.BASELINE_RATES.ONS;
+        if (ons && ons.buying > 0) {
+          const onsMode = (vault && vault.settings && vault.settings.rateMode) || "buying";
+          const onsPrice =
+            onsMode === "selling"
+              ? ons.selling || ons.buying
+              : onsMode === "mid"
+              ? ((ons.buying || 0) + (ons.selling || ons.buying || 0)) / 2
+              : ons.buying;
+          parts.push(makeTickerHtml("Ons Altın", `$${fmtNum(onsPrice, 2)}`, ons.change));
+        }
+      }
+    }
+    strip.innerHTML = parts.join("");
   }
 
   function renderOverview(p) {

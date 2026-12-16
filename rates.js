@@ -33,6 +33,7 @@ const RateEngine = (() => {
     EUR: { buying: 55.09, selling: 55.11, change: 0.03 },
     GBP: { buying: 65.87, selling: 65.89, change: 0.03 },
     CHF: { buying: 59.03, selling: 59.06, change: -0.12 },
+    ONS: { buying: 3617.45, selling: 3617.92, change: -2.31 },
     GRA: { buying: 6107.44, selling: 6108.43, change: 1.26 },
     CEYREKALTIN: { buying: 9920.0, selling: 10040.0, change: 0.73 },
     YARIMALTIN: { buying: 19840.0, selling: 20080.0, change: 0.73 },
@@ -81,6 +82,20 @@ const RateEngine = (() => {
     derive("TAMALTIN", 6.496, 6.576);
     derive("CUMHURIYETALTINI", 6.678, 6.755);
     derive("BILEZIK22", 0.913, 0.932);
+
+    // Derive USD Ons Altın if live API returned 0 or omitted ONS
+    if ((!rates.ONS || !(rates.ONS.buying > 0)) && rates.USD && rates.USD.buying > 0) {
+      const prevChange = rates.ONS && Number.isFinite(rates.ONS.change) ? rates.ONS.change : gra.change || 0;
+      const onsBuy = Number(((gra.buying * TROY_OUNCE_GRAMS) / rates.USD.buying).toFixed(2));
+      const onsSell = Number((((gra.selling || gra.buying) * TROY_OUNCE_GRAMS) / (rates.USD.selling || rates.USD.buying)).toFixed(2));
+      rates.ONS = {
+        buying: onsBuy,
+        selling: onsSell,
+        change: prevChange,
+        derived: true,
+      };
+    }
+
     rates.TRY = { buying: 1, selling: 1, change: 0 };
     return rates;
   }
@@ -107,6 +122,7 @@ const RateEngine = (() => {
       EUR: ["EUR"],
       GBP: ["GBP"],
       CHF: ["CHF"],
+      ONS: ["ONS", "ons", "ons-altin", "XAU"],
       GRA: ["GRA", "gram-altin", "GRAMALTIN", "HASALTIN"],
       CEYREKALTIN: ["CEYREKALTIN", "ceyrek-altin"],
       YARIMALTIN: ["YARIMALTIN", "yarim-altin"],
@@ -130,6 +146,9 @@ const RateEngine = (() => {
             change: Number.isFinite(change) ? change : 0,
           };
           break;
+        } else if (assetId === "ONS" && Number.isFinite(change)) {
+          // Truncgil v4 reports Buying: 0 for ONS but still provides live % Change
+          rates.ONS = { buying: 0, selling: 0, change };
         }
       }
     }
@@ -160,7 +179,25 @@ const RateEngine = (() => {
       try {
         const data = await fetchWithTimeout(url, 7000);
         const parsed = parseTruncgilResponse(data);
-        if (parsed) return parsed;
+        if (parsed) {
+          // Enrich Ons Altın with exact live USD spot when endpoint omits numeric ONS price
+          if (parsed.rates.ONS && parsed.rates.ONS.derived) {
+            try {
+              const xauData = await fetchWithTimeout("https://api.gold-api.com/price/XAU", 4000);
+              const xauUsd = xauData && Number(xauData.price);
+              if (xauUsd > 0) {
+                parsed.rates.ONS = {
+                  buying: Number(xauUsd.toFixed(2)),
+                  selling: Number(xauUsd.toFixed(2)),
+                  change: parsed.rates.ONS.change || 0,
+                };
+              }
+            } catch {
+              // keep derived ONS fallback
+            }
+          }
+          return parsed;
+        }
       } catch {
         // try next endpoint
       }
@@ -199,6 +236,7 @@ const RateEngine = (() => {
         EUR: makeQuote(usdTry / eurPerUsd, 0.001),
         GBP: makeQuote(usdTry / gbpPerUsd, 0.0015),
         CHF: makeQuote(usdTry / chfPerUsd, 0.0015),
+        ONS: { buying: Number(xauUsd.toFixed(2)), selling: Number(xauUsd.toFixed(2)), change: 0 },
         GRA: makeQuote(graSpot, 0.003),
         GUMUS: makeQuote(gumusSpot, 0.006),
       };
