@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script>try{var t=localStorage.getItem("birikim_kasasi_theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-  <link rel="stylesheet" href="./style.css?v=20261216p" />
+  <link rel="stylesheet" href="./style.css?v=20261216q" />
 </head>
 <body>
 
@@ -484,124 +484,134 @@
       <!-- ==================== TAB 4: MARKETS & CALCULATOR ==================== -->
       <section id="tab-markets" class="tab-panel">
         <div class="markets-grid">
-          <div class="surface section-card">
-            <div class="section-header">
-              <div>
+          <div class="surface section-card mobile-collapsible">
+            <div class="section-header" role="button" tabindex="0" aria-expanded="false">
+              <div class="section-header-title">
                 <h2>Canlı Piyasa Kurları</h2>
                 <p class="section-desc" id="market-source-desc">Otomatik güncellenen serbest piyasa verileri</p>
               </div>
+              <span class="mobile-collapse-chevron" aria-hidden="true">▾</span>
               <div class="section-actions">
                 <button type="button" id="reset-manual-rates-btn" class="btn btn-ghost btn-sm hidden">Manuel Kurları Sıfırla</button>
                 <button type="button" id="markets-refresh-btn" class="btn btn-primary btn-sm">Yenile</button>
               </div>
             </div>
 
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Varlık</th>
-                    <th class="num">Alış (₺)</th>
-                    <th class="num">Satış (₺)</th>
-                    <th class="num">Değişim</th>
-                    <th class="num">Özel Kur</th>
-                  </tr>
-                </thead>
-                <tbody id="markets-tbody"></tbody>
-              </table>
+            <div class="mobile-collapse-body">
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Varlık</th>
+                      <th class="num">Alış (₺)</th>
+                      <th class="num">Satış (₺)</th>
+                      <th class="num">Değişim</th>
+                      <th class="num">Özel Kur</th>
+                    </tr>
+                  </thead>
+                  <tbody id="markets-tbody"></tbody>
+                </table>
+              </div>
             </div>
           </div>
 
           <div class="markets-side-stack">
-            <div class="surface section-card">
-              <div class="section-header">
-                <div>
+            <div class="surface section-card mobile-collapsible">
+              <div class="section-header" role="button" tabindex="0" aria-expanded="false">
+                <div class="section-header-title">
                   <h2>Hızlı Çevirici</h2>
                   <p class="section-desc">"Şu an bozdursam / alsam ne kadar eder?"</p>
                 </div>
+                <span class="mobile-collapse-chevron" aria-hidden="true">▾</span>
               </div>
 
-              <div class="converter-box">
-                <div class="field">
-                  <label for="conv-amount">Miktar</label>
-                  <input id="conv-amount" type="number" step="any" min="0" value="10" />
-                </div>
-
-                <div class="converter-pair">
+              <div class="mobile-collapse-body">
+                <div class="converter-box">
                   <div class="field">
-                    <label for="conv-from">Kaynak Varlık</label>
-                    <select id="conv-from"></select>
+                    <label for="conv-amount">Miktar</label>
+                    <input id="conv-amount" type="number" step="any" min="0" value="10" />
                   </div>
-                  <button type="button" id="conv-swap-btn" class="icon-btn swap-btn" title="Değiştir" aria-label="Varlıkları değiştir">⇄</button>
-                  <div class="field">
-                    <label for="conv-to">Hedef Varlık</label>
-                    <select id="conv-to"></select>
-                  </div>
-                </div>
 
-                <div class="converter-result">
-                  <span class="eyebrow">TAHMİNİ KARŞILIK</span>
-                  <div id="conv-output" class="conv-output mono">0,00</div>
-                  <div id="conv-unit-rate" class="conv-unit-rate mono">1 birim = —</div>
+                  <div class="converter-pair">
+                    <div class="field">
+                      <label for="conv-from">Kaynak Varlık</label>
+                      <select id="conv-from"></select>
+                    </div>
+                    <button type="button" id="conv-swap-btn" class="icon-btn swap-btn" title="Değiştir" aria-label="Varlıkları değiştir">⇄</button>
+                    <div class="field">
+                      <label for="conv-to">Hedef Varlık</label>
+                      <select id="conv-to"></select>
+                    </div>
+                  </div>
+
+                  <div class="converter-result">
+                    <span class="eyebrow">TAHMİNİ KARŞILIK</span>
+                    <div id="conv-output" class="conv-output mono">0,00</div>
+                    <div id="conv-unit-rate" class="conv-unit-rate mono">1 birim = —</div>
+                  </div>
                 </div>
               </div>
             </div>
 
             <!-- Average Cost Simulator -->
-            <div class="surface section-card">
-              <div class="section-header">
-                <div>
+            <div class="surface section-card mobile-collapsible">
+              <div class="section-header" role="button" tabindex="0" aria-expanded="false">
+                <div class="section-header-title">
                   <h2>"Alırsam Ortalamam Ne Olur?"</h2>
                   <p class="section-desc">Planladığınız yeni alımın mevcut ortalama maliyetinize etkisini görün</p>
                 </div>
+                <span class="mobile-collapse-chevron" aria-hidden="true">▾</span>
               </div>
 
-              <div class="sim-form">
-                <div class="field">
-                  <label for="sim-avg-asset">Varlık Seçin</label>
-                  <select id="sim-avg-asset"></select>
-                </div>
-
-                <div class="sim-current-strip mono masked-num" id="sim-avg-current">
-                  Mevcut: 0 • Ort. Maliyet: 0,00 ₺
-                </div>
-
-                <div class="field-row">
+              <div class="mobile-collapse-body">
+                <div class="sim-form">
                   <div class="field">
-                    <label for="sim-avg-qty">Alınacak Miktar <span id="sim-avg-unit" class="muted-inline"></span></label>
-                    <input id="sim-avg-qty" type="number" step="any" min="0" placeholder="Örn: 10" />
+                    <label for="sim-avg-asset">Varlık Seçin</label>
+                    <select id="sim-avg-asset"></select>
                   </div>
-                  <div class="field">
-                    <label for="sim-avg-price">
-                      <span>Alış Fiyatı (₺)</span>
-                      <button type="button" id="sim-avg-live-btn" class="link-btn-xs">Canlı Kur</button>
-                    </label>
-                    <input id="sim-avg-price" type="number" step="any" min="0" placeholder="0,00" />
-                  </div>
-                </div>
 
-                <div class="sim-result-grid">
-                  <div class="sim-result-box">
-                    <span class="eyebrow">YENİ ORTALAMA MALİYET</span>
-                    <div class="sim-result-val mono masked-num" id="sim-avg-new">—</div>
-                    <span class="metric-sub mono" id="sim-avg-delta">—</span>
+                  <div class="sim-current-strip mono masked-num" id="sim-avg-current">
+                    Mevcut: 0 • Ort. Maliyet: 0,00 ₺
                   </div>
-                  <div class="sim-result-box">
-                    <span class="eyebrow">GEREKLİ TUTAR / TOPLAM</span>
-                    <div class="sim-result-val mono masked-num" id="sim-avg-needed">0,00 ₺</div>
-                    <span class="metric-sub mono masked-num" id="sim-avg-total-qty">Yeni toplam: —</span>
+
+                  <div class="field-row">
+                    <div class="field">
+                      <label for="sim-avg-qty">Alınacak Miktar <span id="sim-avg-unit" class="muted-inline"></span></label>
+                      <input id="sim-avg-qty" type="number" step="any" min="0" placeholder="Örn: 10" />
+                    </div>
+                    <div class="field">
+                      <label for="sim-avg-price">
+                        <span>Alış Fiyatı (₺)</span>
+                        <button type="button" id="sim-avg-live-btn" class="link-btn-xs">Canlı Kur</button>
+                      </label>
+                      <input id="sim-avg-price" type="number" step="any" min="0" placeholder="0,00" />
+                    </div>
+                  </div>
+
+                  <div class="sim-result-grid">
+                    <div class="sim-result-box">
+                      <span class="eyebrow">YENİ ORTALAMA MALİYET</span>
+                      <div class="sim-result-val mono masked-num" id="sim-avg-new">—</div>
+                      <span class="metric-sub mono" id="sim-avg-delta">—</span>
+                    </div>
+                    <div class="sim-result-box">
+                      <span class="eyebrow">GEREKLİ TUTAR / TOPLAM</span>
+                      <div class="sim-result-val mono masked-num" id="sim-avg-needed">0,00 ₺</div>
+                      <span class="metric-sub mono masked-num" id="sim-avg-total-qty">Yeni toplam: —</span>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
 
             <!-- Target Price Scenario Simulator -->
-            <div class="surface section-card">
-              <div class="section-header">
-                <div>
+            <div class="surface section-card mobile-collapsible">
+              <div class="section-header" role="button" tabindex="0" aria-expanded="false">
+                <div class="section-header-title">
                   <h2>Hedef Kur Senaryosu</h2>
                   <p class="section-desc">Kurlar hedefinize ulaşırsa toplam portföyünüz ne kadar olur?</p>
                 </div>
+                <span class="mobile-collapse-chevron" aria-hidden="true">▾</span>
                 <div class="section-actions" id="sim-scenario-presets">
                   <button type="button" class="btn btn-ghost btn-xs" data-scenario-pct="10">+%10</button>
                   <button type="button" class="btn btn-ghost btn-xs" data-scenario-pct="25">+%25</button>
@@ -610,12 +620,14 @@
                 </div>
               </div>
 
-              <div id="sim-scenario-rows" class="scenario-rows"></div>
+              <div class="mobile-collapse-body">
+                <div id="sim-scenario-rows" class="scenario-rows"></div>
 
-              <div class="converter-result" style="margin-top:14px;">
-                <span class="eyebrow">SENARYO PORTFÖY DEĞERİ</span>
-                <div id="sim-scenario-total" class="conv-output mono masked-num">0,00 ₺</div>
-                <div id="sim-scenario-diff" class="conv-unit-rate mono masked-num">Mevcut değere göre fark: 0,00 ₺ (%0,00)</div>
+                <div class="converter-result" style="margin-top:14px;">
+                  <span class="eyebrow">SENARYO PORTFÖY DEĞERİ</span>
+                  <div id="sim-scenario-total" class="conv-output mono masked-num">0,00 ₺</div>
+                  <div id="sim-scenario-diff" class="conv-unit-rate mono masked-num">Mevcut değere göre fark: 0,00 ₺ (%0,00)</div>
+                </div>
               </div>
             </div>
           </div>
@@ -944,10 +956,10 @@
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
 
-  <script src="./crypto.js?v=20261216p"></script>
-  <script src="./cloud.js?v=20261216p"></script>
-  <script src="./rates.js?v=20261216p"></script>
-  <script src="./importer.js?v=20261216p"></script>
-  <script src="./app.js?v=20261216p"></script>
+  <script src="./crypto.js?v=20261216q"></script>
+  <script src="./cloud.js?v=20261216q"></script>
+  <script src="./rates.js?v=20261216q"></script>
+  <script src="./importer.js?v=20261216q"></script>
+  <script src="./app.js?v=20261216q"></script>
 </body>
 </html>

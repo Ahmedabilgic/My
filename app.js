@@ -1709,8 +1709,19 @@
       .map((a) => `<option value="${a.id}">${escapeHtml(a.name)} (${escapeHtml(a.unit)})</option>`)
       .join("");
 
-    $("tx-asset-menu").innerHTML = RateEngine.ASSETS.map(
-      (a) => `
+    const pickerGroups = [
+      ["GRA", "CEYREKALTIN", "YARIMALTIN", "TAMALTIN", "CUMHURIYETALTINI", "BILEZIK22"],
+      ["USD", "EUR", "GBP", "CHF"],
+      ["BTC", "ETH", "USDT", "GUMUS"],
+      ["VADELI", "TRY"],
+    ];
+    $("tx-asset-menu").innerHTML = pickerGroups
+      .map((ids) =>
+        ids
+          .map((id) => RateEngine.ASSET_MAP[id])
+          .filter(Boolean)
+          .map(
+            (a) => `
       <button type="button" class="asset-picker-option" data-asset-opt="${a.id}" role="option" aria-selected="false">
         <span class="asset-picker-opt-left">
           <span class="asset-dot" style="background:${a.color}"></span>
@@ -1719,7 +1730,10 @@
         <span class="asset-picker-opt-unit">${escapeHtml(a.unit)}</span>
       </button>
     `
-    ).join("");
+          )
+          .join("")
+      )
+      .join(`<div class="asset-picker-sep" role="separator"></div>`);
 
     $("tx-filter-asset").innerHTML = `<option value="ALL">Tüm Varlıklar</option>` + optionsHtml;
     $("conv-from").innerHTML = optionsHtml;
@@ -2518,6 +2532,30 @@
       renderAll();
       closeImportModal();
       toast(`${chosen.length} işlem şifreli kasaya eklendi!`, "success");
+    });
+
+    // Mobile-only collapsible accordion cards inside Markets & Calculator tab
+    const toggleMobileCard = (header) => {
+      if (window.innerWidth > 680) return;
+      const card = header.closest(".mobile-collapsible");
+      if (!card) return;
+      const open = card.classList.toggle("mobile-open");
+      header.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+
+    $("tab-markets").addEventListener("click", (e) => {
+      const header = e.target.closest(".mobile-collapsible > .section-header");
+      if (!header) return;
+      if (e.target.closest("button, input, select, a")) return;
+      toggleMobileCard(header);
+    });
+
+    $("tab-markets").addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const header = e.target.closest(".mobile-collapsible > .section-header");
+      if (!header || e.target.closest("button, input, select, a")) return;
+      e.preventDefault();
+      toggleMobileCard(header);
     });
 
     // Markets manual override

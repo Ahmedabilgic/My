@@ -2007,7 +2007,7 @@ html[data-theme="light"] .btn-google {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  min-width: max(100%, 420px);
+  min-width: max(100%, 456px);
   z-index: 95;
   max-height: none;
   overflow-y: visible;
@@ -2017,8 +2017,15 @@ html[data-theme="light"] .btn-google {
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow-lg);
   display: grid;
-  grid-template-columns: repeat(2, minmax(195px, 1fr));
+  grid-template-columns: repeat(2, minmax(215px, 1fr));
   gap: 2px 6px;
+}
+
+.asset-picker-sep {
+  grid-column: 1 / -1;
+  height: 1px;
+  background: var(--border);
+  margin: 4px 6px;
 }
 
 .asset-picker-option {
@@ -2278,6 +2285,10 @@ html[data-theme="light"] .btn-google {
    Responsive Breakpoints
    ========================================================================== */
 
+.mobile-collapse-chevron {
+  display: none;
+}
+
 @media (max-width: 980px) {
   .hero-grid,
   .charts-grid,
@@ -2309,6 +2320,58 @@ html[data-theme="light"] .btn-google {
 
   .section-card {
     padding: 15px 14px;
+  }
+
+  .mobile-collapsible {
+    padding: 14px 15px;
+  }
+
+  .mobile-collapsible > .section-header {
+    cursor: pointer;
+    user-select: none;
+    align-items: center;
+    margin-bottom: 0;
+    gap: 10px;
+  }
+
+  .mobile-collapsible.mobile-open > .section-header {
+    margin-bottom: 14px;
+  }
+
+  .mobile-collapsible > .section-header .section-header-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .mobile-collapsible:not(.mobile-open) > .section-header .section-desc,
+  .mobile-collapsible:not(.mobile-open) > .section-header .section-actions,
+  .mobile-collapsible:not(.mobile-open) > .mobile-collapse-body {
+    display: none;
+  }
+
+  .mobile-collapsible.mobile-open > .section-header .section-actions {
+    width: 100%;
+  }
+
+  .mobile-collapse-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 13px;
+    flex-shrink: 0;
+    transition: transform 0.18s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .mobile-collapsible.mobile-open .mobile-collapse-chevron {
+    transform: rotate(180deg);
+    color: var(--gold);
+    border-color: rgba(212, 175, 55, 0.35);
   }
 
   .data-table {
