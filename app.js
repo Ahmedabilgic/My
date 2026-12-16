@@ -583,16 +583,57 @@
     unrealEl.className = `metric-value mono masked-num ${p.totalUnrealizedPL >= 0 ? "val-pos" : "val-neg"}`;
 
     const unrealPctEl = $("metric-unrealized-pct");
-    unrealPctEl.textContent = fmtPct(p.totalUnrealizedPct);
+    unrealPctEl.textContent =
+      p.totalRealizedPL !== 0
+        ? `${fmtPct(p.totalUnrealizedPct)} · Satış: ${fmtDisplayCurrency(p.totalRealizedPL, true)}`
+        : fmtPct(p.totalUnrealizedPct);
     unrealPctEl.className = `metric-sub mono ${p.totalUnrealizedPL >= 0 ? "val-pos" : "val-neg"}`;
 
-    const realEl = $("metric-realized");
-    realEl.textContent = fmtDisplayCurrency(p.totalRealizedPL, true);
-    realEl.className = `metric-value mono masked-num ${p.totalRealizedPL >= 0 ? "val-pos" : "val-neg"}`;
+    // Altın (& Gümüş) Varlıklarım
+    const goldRows = p.rows.filter(
+      (r) => r.qty > 1e-8 && (r.asset.category === "Altın" || r.asset.category === "Emtia")
+    );
+    const goldTotalTRY = goldRows.reduce((s, r) => s + r.currentValue, 0);
+    $("gold-summary-total").textContent = fmtDisplayCurrency(goldTotalTRY, false);
+    $("gold-summary-list").innerHTML =
+      goldRows.length > 0
+        ? goldRows
+            .map(
+              (r) => `
+            <div class="holding-summary-row">
+              <span class="holding-summary-name">
+                <span class="asset-dot" style="background:${r.asset.color}"></span>
+                <span>${escapeHtml(r.asset.name)}</span>
+              </span>
+              <span class="holding-summary-qty">${fmtQty(r.qty, r.asset.id)} ${escapeHtml(r.asset.unit)}</span>
+            </div>
+          `
+            )
+            .join("")
+        : `<span class="holding-summary-empty">Henüz altın kaydı yok</span>`;
 
-    const netEl = $("metric-total-pl");
-    netEl.textContent = fmtDisplayCurrency(p.totalNetPL, true);
-    netEl.className = `metric-value mono masked-num ${p.totalNetPL >= 0 ? "val-pos" : "val-neg"}`;
+    // Döviz (& Nakit) Varlıklarım
+    const fxRows = p.rows.filter(
+      (r) => r.qty > 1e-8 && (r.asset.category === "Döviz" || r.asset.category === "Nakit")
+    );
+    const fxTotalTRY = fxRows.reduce((s, r) => s + r.currentValue, 0);
+    $("fx-summary-total").textContent = fmtDisplayCurrency(fxTotalTRY, false);
+    $("fx-summary-list").innerHTML =
+      fxRows.length > 0
+        ? fxRows
+            .map(
+              (r) => `
+            <div class="holding-summary-row">
+              <span class="holding-summary-name">
+                <span class="asset-dot" style="background:${r.asset.color}"></span>
+                <span>${escapeHtml(r.asset.name)}</span>
+              </span>
+              <span class="holding-summary-qty">${fmtQty(r.qty, r.asset.id)} ${escapeHtml(r.asset.unit)}</span>
+            </div>
+          `
+            )
+            .join("")
+        : `<span class="holding-summary-empty">Henüz döviz kaydı yok</span>`;
 
     // Goal progress bar
     const goalAmt = Number(vault.settings.goalAmountTRY) || 0;
@@ -1286,23 +1327,18 @@
         errEl.classList.remove("hidden");
       } finally {
         btn.disabled = false;
-        btn.textContent = "Kasayı Aç";
+        btn.textContent = "Giriş Yap";
       }
     });
 
-    // Auth Restore / Reset buttons
+    // Auth Restore buttons (first-time setup on a new device)
     $("auth-restore-file-btn").addEventListener("click", () => $("auth-file-input").click());
-    $("unlock-restore-file-btn").addEventListener("click", () => $("auth-file-input").click());
     $("auth-file-input").addEventListener("change", (e) => {
       importEncryptedFile(e.target.files[0]);
       e.target.value = "";
     });
 
     $("auth-restore-gist-btn").addEventListener("click", () => {
-      $("restore-gist-id").value = VaultCrypto.getSavedGistId();
-      showAuthView("gist");
-    });
-    $("unlock-gist-sync-btn").addEventListener("click", () => {
       $("restore-gist-id").value = VaultCrypto.getSavedGistId();
       showAuthView("gist");
     });
@@ -1323,7 +1359,7 @@
           $("restore-gist-id").value
         );
         VaultCrypto.saveLocalEnvelope(env);
-        toast("Gizli Gist yedeği indirildi! Şimdi kasa şifrenizle açın.", "success");
+        toast("Gizli Gist yedeği indirildi! Şimdi şifrenizle giriş yapın.", "success");
         showAuthView("unlock");
       } catch (err) {
         errEl.textContent = err.message;
@@ -1332,16 +1368,6 @@
         btn.disabled = false;
         btn.textContent = "Kasayı İndir";
       }
-    });
-
-    $("unlock-reset-btn").addEventListener("click", () => {
-      const ok = window.confirm(
-        "Bu tarayıcıdaki şifreli kasa verileri kalıcı olarak silinecek. Yedeğiniz yoksa veriler kurtarılamaz. Devam edilsin mi?"
-      );
-      if (!ok) return;
-      VaultCrypto.clearLocalVault();
-      showAuthView("setup");
-      toast("Kasa sıfırlandı.", "info");
     });
 
     // Topbar controls

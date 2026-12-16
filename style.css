@@ -909,6 +909,64 @@ button, input, select {
   color: var(--text-secondary);
 }
 
+.holding-summary-card {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.holding-summary-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.holding-summary-total {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--gold);
+}
+
+.holding-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.holding-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.holding-summary-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.holding-summary-qty {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.holding-summary-empty {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
 .val-pos { color: var(--positive) !important; }
 .val-neg { color: var(--negative) !important; }
 

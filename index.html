@@ -88,16 +88,8 @@
           <p id="unlock-error" class="form-error hidden" role="alert"></p>
 
           <button type="submit" id="unlock-submit-btn" class="btn btn-primary btn-full">
-            Kasayı Aç
+            Giriş Yap
           </button>
-
-          <div class="auth-footer-links">
-            <button type="button" id="unlock-restore-file-btn" class="link-btn">Yedekten Geri Yükle</button>
-            <span class="dot-sep">•</span>
-            <button type="button" id="unlock-gist-sync-btn" class="link-btn">Gist'ten Eşitle</button>
-            <span class="dot-sep">•</span>
-            <button type="button" id="unlock-reset-btn" class="link-btn link-danger">Kasayı Sıfırla</button>
-          </div>
         </form>
 
         <!-- GIST RESTORE SUB-PANEL -->
@@ -257,15 +249,23 @@
               <div class="metric-value mono masked-num" id="metric-unrealized">0,00 ₺</div>
               <span class="metric-sub mono" id="metric-unrealized-pct">%0,00</span>
             </div>
-            <div class="metric-card surface">
-              <span class="metric-label">Gerçekleşen Kâr</span>
-              <div class="metric-value mono masked-num" id="metric-realized">0,00 ₺</div>
-              <span class="metric-sub">Tamamlanan satışlardan</span>
+            <div class="metric-card holding-summary-card surface">
+              <div class="holding-summary-head">
+                <span class="metric-label">Altın Varlıklarım</span>
+                <span class="holding-summary-total mono masked-num" id="gold-summary-total">0,00 ₺</span>
+              </div>
+              <div class="holding-summary-list masked-num" id="gold-summary-list">
+                <span class="holding-summary-empty">Henüz altın kaydı yok</span>
+              </div>
             </div>
-            <div class="metric-card surface">
-              <span class="metric-label">Toplam Net Getiri</span>
-              <div class="metric-value mono masked-num" id="metric-total-pl">0,00 ₺</div>
-              <span class="metric-sub mono" id="metric-total-pl-pct">Açık + Gerçekleşen</span>
+            <div class="metric-card holding-summary-card surface">
+              <div class="holding-summary-head">
+                <span class="metric-label">Döviz Varlıklarım</span>
+                <span class="holding-summary-total mono masked-num" id="fx-summary-total">0,00 ₺</span>
+              </div>
+              <div class="holding-summary-list masked-num" id="fx-summary-list">
+                <span class="holding-summary-empty">Henüz döviz kaydı yok</span>
+              </div>
             </div>
           </div>
         </div>
