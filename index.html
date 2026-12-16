@@ -10,11 +10,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=20261216f" />
+  <link rel="stylesheet" href="./style.css?v=20261216g" />
 </head>
 <body>
 
-  <!-- ==================== LOCK / SETUP SCREEN ==================== -->
+  <!-- ==================== EMAIL + PASSWORD LOGIN SCREEN ==================== -->
   <section id="auth-screen" class="auth-screen" aria-label="Giriş">
     <div class="auth-shell">
       <div class="auth-card">
@@ -29,87 +29,28 @@
 
         <h1 class="auth-title">My</h1>
         <p id="auth-subtitle" class="auth-subtitle">
-          Devam etmek için şifrenizi girin.
+          Devam etmek için e-posta ve şifrenizi girin.
         </p>
 
-        <!-- SETUP MODE (First time) -->
-        <form id="setup-form" class="auth-form hidden" autocomplete="off">
+        <form id="login-form" class="auth-form" autocomplete="on">
           <div class="field">
-            <label for="setup-password">Ana Kasa Şifresi Belirleyin</label>
+            <label for="login-email">E-posta</label>
+            <input id="login-email" type="email" required placeholder="ornek@gmail.com" autocomplete="username" />
+          </div>
+
+          <div class="field">
+            <label for="login-password">Şifre</label>
             <div class="input-with-action">
-              <input id="setup-password" type="password" minlength="6" required placeholder="En az 6 karakter güçlü bir şifre" autocomplete="new-password" />
-              <button type="button" class="icon-btn-inline" data-toggle-pw="setup-password" aria-label="Şifreyi göster">Göster</button>
-            </div>
-            <div class="pw-strength" id="pw-strength" aria-live="polite">
-              <div class="pw-strength-bar"><span id="pw-strength-fill"></span></div>
-              <small id="pw-strength-text">Güçlü bir şifre seçin (harf + rakam önerilir)</small>
+              <input id="login-password" type="password" required placeholder="Şifrenizi girin" autocomplete="current-password" />
+              <button type="button" class="icon-btn-inline" data-toggle-pw="login-password" aria-label="Şifreyi göster">Göster</button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="setup-password-confirm">Şifreyi Tekrar Girin</label>
-            <input id="setup-password-confirm" type="password" minlength="6" required placeholder="Şifrenizi doğrulayın" autocomplete="new-password" />
-          </div>
+          <p id="login-error" class="form-error hidden" role="alert"></p>
 
-          <label class="checkbox-row">
-            <input id="setup-sample-data" type="checkbox" />
-            <span>Örnek işlemlerle başlat (sistemi hemen incelemek için)</span>
-          </label>
-
-          <p id="setup-error" class="form-error hidden" role="alert"></p>
-
-          <button type="submit" id="setup-submit-btn" class="btn btn-primary btn-full">
-            Kasayı Oluştur ve Kilitle
-          </button>
-
-          <div class="auth-divider"><span>veya mevcut yedeğiniz varsa</span></div>
-
-          <div class="auth-alt-actions">
-            <button type="button" id="auth-restore-file-btn" class="btn btn-ghost btn-sm">
-              Şifreli Yedek Yükle (.kasa)
-            </button>
-            <button type="button" id="auth-restore-gist-btn" class="btn btn-ghost btn-sm">
-              GitHub Gist'ten Getir
-            </button>
-          </div>
-          <input type="file" id="auth-file-input" accept=".kasa,.json" class="hidden" />
-        </form>
-
-        <!-- UNLOCK MODE (Vault exists) -->
-        <form id="unlock-form" class="auth-form hidden" autocomplete="off">
-          <div class="field">
-            <label for="unlock-password">Kasa Şifresi</label>
-            <div class="input-with-action">
-              <input id="unlock-password" type="password" required placeholder="Ana şifrenizi girin" autocomplete="current-password" />
-              <button type="button" class="icon-btn-inline" data-toggle-pw="unlock-password" aria-label="Şifreyi göster">Göster</button>
-            </div>
-          </div>
-
-          <p id="unlock-error" class="form-error hidden" role="alert"></p>
-
-          <button type="submit" id="unlock-submit-btn" class="btn btn-primary btn-full">
+          <button type="submit" id="login-submit-btn" class="btn btn-primary btn-full">
             Giriş Yap
           </button>
-        </form>
-
-        <!-- GIST RESTORE SUB-PANEL -->
-        <form id="gist-restore-form" class="auth-form hidden" autocomplete="off">
-          <div class="info-banner">
-            Diğer cihazınızdan senkronize ettiğiniz gizli GitHub Gist bilgilerini girin. Veri bu cihazda şifrenizle çözülür.
-          </div>
-          <div class="field">
-            <label for="restore-gist-token">GitHub Token (gist izinli)</label>
-            <input id="restore-gist-token" type="password" required placeholder="ghp_... veya github_pat_..." />
-          </div>
-          <div class="field">
-            <label for="restore-gist-id">Gist ID</label>
-            <input id="restore-gist-id" type="text" required placeholder="Örn: a1b2c3d4e5f6..." />
-          </div>
-          <p id="restore-gist-error" class="form-error hidden" role="alert"></p>
-          <div class="btn-row">
-            <button type="button" id="restore-gist-back-btn" class="btn btn-ghost">Geri</button>
-            <button type="submit" id="restore-gist-submit-btn" class="btn btn-primary">Kasayı İndir</button>
-          </div>
         </form>
 
         <div class="auth-security-note">
@@ -117,7 +58,7 @@
             <path d="M10 2.5L4 5v4.5c0 3.7 2.55 7.15 6 8 3.45-.85 6-4.3 6-8V5l-6-2.5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
             <path d="M7.5 10.2l1.7 1.7 3.5-3.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
-          <span>PBKDF2 (310.000 tur) + AES-256-GCM tarayıcı içi şifreleme. Şifreniz hiçbir sunucuya gönderilmez.</span>
+          <span>Uçtan uca AES-256-GCM şifreli bulut senkronizasyonu. Yalnızca yetkili hesap giriş yapabilir.</span>
         </div>
       </div>
     </div>
@@ -513,56 +454,42 @@
             </form>
           </div>
 
-          <!-- Encrypted Local Backup -->
+          <!-- Cloud Sync & Encrypted Backup -->
           <div class="surface section-card">
             <div class="section-header">
               <div>
-                <h2>Şifreli Yedekleme</h2>
-                <p class="section-desc">Verileriniz indirilirken de AES-256 şifreli kalır</p>
+                <h2>Bulut Eşitleme & Yedekleme</h2>
+                <p class="section-desc">Tüm cihazlarınız anlık ve AES-256 şifreli olarak otomatik eşitlenir</p>
               </div>
             </div>
 
+            <div class="info-banner" style="margin-bottom:14px;">
+              <div><strong>Aktif Hesap:</strong> <span id="cloud-account-email" class="mono">—</span></div>
+              <div id="cloud-status-msg" class="muted-copy" style="margin:4px 0 0;">Bulut bağlantısı aktif • Otomatik anlık eşitleme açık</div>
+            </div>
+
             <div class="backup-actions">
-              <button type="button" id="download-backup-btn" class="btn btn-primary btn-sm">Şifreli Yedek İndir (.kasa)</button>
+              <button type="button" id="cloud-manual-sync-btn" class="btn btn-primary btn-sm">Bulutla Şimdi Eşitle</button>
+              <button type="button" id="download-backup-btn" class="btn btn-ghost btn-sm">Şifreli Yedek İndir (.kasa)</button>
               <button type="button" id="upload-backup-btn" class="btn btn-ghost btn-sm">Yedek Dosyası Yükle</button>
               <input type="file" id="settings-file-input" accept=".kasa,.json" class="hidden" />
             </div>
 
-            <hr class="sep" />
-
-            <h3 class="sub-heading">Telefon & Çoklu Cihaz Eşitleme (Ücretsiz Bulut)</h3>
-            <p class="muted-copy">
-              Bilgisayar ve telefon arasında <strong>otomatik ve ücretsiz</strong> senkronizasyon için bir kez GitHub Gist bağlayın. Veriniz GitHub'a çıkmadan önce tarayıcıda ana şifrenizle AES-256 şifrelenir.
-            </p>
-            <p class="muted-copy">
-              1. <a class="inline-ext-link" href="https://github.com/settings/tokens/new?scopes=gist&description=My+Sync" target="_blank" rel="noopener noreferrer">Buradan sadece <strong>gist</strong> izinli token oluşturun ↗</a><br />
-              2. Token'ı aşağıya yapıştırıp <strong>Bulut Eşitlemeyi Aktif Et</strong> deyin.
-            </p>
-
-            <form id="gist-settings-form" class="settings-form">
-              <div class="field">
-                <label for="gist-token-input">GitHub Token (sadece gist izinli)</label>
-                <input id="gist-token-input" type="password" placeholder="ghp_... (yalnızca şifreli kasada saklanır)" />
-              </div>
-              <div class="field">
-                <label for="gist-id-input">Gizli Gist ID (Boş bırakın, otomatik oluşturulur)</label>
-                <input id="gist-id-input" type="text" placeholder="İlk eşitlemede otomatik oluşur" />
-              </div>
-              <div class="btn-row">
-                <button type="submit" id="gist-save-btn" class="btn btn-primary btn-sm">Bulut Eşitlemeyi Aktif Et</button>
-                <button type="button" id="gist-pull-btn" class="btn btn-ghost btn-sm">Şimdi Eşitle</button>
-              </div>
-              <p id="gist-status-msg" class="muted-copy" style="margin-bottom:0;"></p>
-            </form>
-
-            <div id="pairing-box" class="pairing-box hidden">
-              <div class="pairing-title">Telefon / Başka Tarayıcıya Tek Tıkla Aktar</div>
+            <div id="legacy-import-box" class="pairing-box hidden">
+              <div class="pairing-title">Bu Tarayıcıda Eski Yerel Kayıt Bulundu</div>
               <p class="muted-copy" style="margin-bottom:10px;">
-                Aşağıdaki şifreli eşleştirme linkini kendinize (WhatsApp / Telegram / Mail) gönderip telefonunuzda açın. Telefonda sadece <strong>şifrenizi</strong> girersiniz — token yazmanıza gerek kalmaz ve her iki cihaz otomatik eşitlenir.
+                Firebase'e geçmeden önce bu tarayıcıda kaydettiğiniz verileri tek seferde bulut hesabınıza aktarabilirsiniz.
               </p>
-              <button type="button" id="copy-pair-link-btn" class="btn btn-primary btn-sm btn-full">
-                Telefon / Cihaz Eşleştirme Linkini Kopyala
-              </button>
+              <form id="legacy-import-form" class="settings-form">
+                <div class="field">
+                  <label for="legacy-pw-input">Eski Yerel Kasa Şifreniz</label>
+                  <input id="legacy-pw-input" type="password" required placeholder="Önceki şifrenizi girin" />
+                </div>
+                <div class="btn-row">
+                  <button type="submit" class="btn btn-primary btn-sm">Eski Verileri Buluta Aktar</button>
+                  <button type="button" id="legacy-dismiss-btn" class="btn btn-ghost btn-sm">Eski Yerel Kaydı Sil</button>
+                </div>
+              </form>
             </div>
           </div>
 
@@ -779,9 +706,15 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="./crypto.js?v=20261216e"></script>
-  <script src="./rates.js?v=20261216e"></script>
-  <script src="./importer.js?v=20261216e"></script>
-  <script src="./app.js?v=20261216e"></script>
+  <!-- Firebase SDK (Auth + Firestore) -->
+  <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
+
+  <script src="./crypto.js?v=20261216g"></script>
+  <script src="./cloud.js?v=20261216g"></script>
+  <script src="./rates.js?v=20261216g"></script>
+  <script src="./importer.js?v=20261216g"></script>
+  <script src="./app.js?v=20261216g"></script>
 </body>
 </html>

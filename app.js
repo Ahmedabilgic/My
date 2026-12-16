@@ -7,9 +7,12 @@
   "use strict";
 
   const THEME_KEY = "birikim_kasasi_theme";
+  const LAST_EMAIL_KEY = "birikim_kasasi_last_email";
   const RATE_REFRESH_MS = 60_000;
+  const CLIENT_ID = "cli_" + Math.random().toString(36).slice(2, 10);
 
-  // In-memory unlocked session state (wiped completely on lock)
+  // In-memory unlocked session state (wiped completely on lock/signout)
+  let sessionUser = null;
   let sessionPassword = null;
   let vault = null;
   let rateBundle = {
@@ -30,7 +33,6 @@
   let showZeroHoldings = false;
   let activeTxType = "buy";
   let activeChartFilter = "ALL";
-  let pendingPairingBlob = "";
   let rateTimer = null;
   let autoLockTimer = null;
 
@@ -377,93 +379,88 @@
   // Encrypted Persistence & Auto-Lock
   // =========================================================================
 
-  function updateCloudSyncUI(state = "idle") {
-    const hasGist = Boolean(vault && vault.settings && vault.settings.gistToken && vault.settings.gistId);
+  function updateCloudSyncUI(state = "synced") {
     const cloudBtn = $("cloud-sync-btn");
-    const pairBox = $("pairing-box");
     if (cloudBtn) {
-      cloudBtn.classList.toggle("hidden", !hasGist);
+      cloudBtn.classList.toggle("hidden", !sessionUser);
       cloudBtn.classList.toggle("synced", state === "synced");
       cloudBtn.classList.toggle("syncing", state === "syncing");
     }
-    if (pairBox) {
-      pairBox.classList.toggle("hidden", !hasGist);
+    const legacyBox = $("legacy-import-box");
+    if (legacyBox) {
+      legacyBox.classList.toggle("hidden", !VaultCrypto.hasLocalVault());
     }
   }
 
-  async function persistVault(syncToGist = false) {
-    if (!vault || !sessionPassword) return;
-    const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
-    VaultCrypto.saveLocalEnvelope(envelope);
+  async function persistVault(pushCloud = true) {
+    if (!vault || !sessionPassword || !sessionUser) return;
+    if (!pushCloud) return;
 
-    if (syncToGist && vault.settings.gistToken) {
-      updateCloudSyncUI("syncing");
-      try {
-        const res = await VaultCrypto.pushToGist(
-          envelope,
-          vault.settings.gistToken,
-          vault.settings.gistId
-        );
-        if (res && res.id && res.id !== vault.settings.gistId) {
-          vault.settings.gistId = res.id;
-          $("gist-id-input").value = res.id;
-          const updatedEnv = await VaultCrypto.encryptVault(vault, sessionPassword);
-          VaultCrypto.saveLocalEnvelope(updatedEnv);
-          await VaultCrypto.pushToGist(updatedEnv, vault.settings.gistToken, res.id);
-        }
-        $("gist-status-msg").textContent = `Bulut eşitlendi: ${new Date().toLocaleTimeString("tr-TR")} (ID: ${vault.settings.gistId})`;
-        updateCloudSyncUI("synced");
-      } catch (err) {
-        updateCloudSyncUI("idle");
-        toast(`Bulut eşitleme hatası: ${err.message}`, "error");
-      }
-    } else {
-      updateCloudSyncUI(vault.settings.gistToken && vault.settings.gistId ? "synced" : "idle");
-    }
-  }
-
-  async function smartSyncWithGist(silent = false) {
-    if (!vault || !sessionPassword || !vault.settings.gistToken || !vault.settings.gistId) return;
     updateCloudSyncUI("syncing");
     try {
-      const token = vault.settings.gistToken;
-      const gistId = vault.settings.gistId;
-      const localEnv = VaultCrypto.loadLocalEnvelope();
-      const cloudEnv = await VaultCrypto.pullFromGist(token, gistId);
-
-      const localTs = Date.parse(localEnv && localEnv.updatedAt) || 0;
-      const cloudTs = Date.parse(cloudEnv && cloudEnv.updatedAt) || 0;
-
-      if (cloudTs > localTs) {
-        const decrypted = await VaultCrypto.decryptVault(cloudEnv, sessionPassword);
-        vault = {
-          ...createEmptyVault(),
-          ...decrypted,
-          settings: {
-            ...createEmptyVault().settings,
-            ...(decrypted.settings || {}),
-            gistToken: token,
-            gistId,
-          },
-        };
-        VaultCrypto.saveLocalEnvelope(cloudEnv);
-        loadSettingsToForm();
-        renderAll();
-        $("gist-status-msg").textContent = `Diğer cihazdan güncellendi: ${new Date().toLocaleTimeString("tr-TR")}`;
-        toast("Diğer cihazdaki güncel veriler otomatik eşitlendi.", "success");
-      } else if (localTs > cloudTs) {
-        await VaultCrypto.pushToGist(localEnv, token, gistId);
-        $("gist-status-msg").textContent = `Buluta gönderildi: ${new Date().toLocaleTimeString("tr-TR")}`;
-        if (!silent) toast("Yerel verileriniz buluta eşitlendi.", "success");
-      } else {
-        $("gist-status-msg").textContent = `Bulutla güncel: ${new Date().toLocaleTimeString("tr-TR")}`;
-        if (!silent) toast("Tüm cihazlar zaten güncel.", "info");
+      const envelope = await VaultCrypto.encryptVault(vault, sessionPassword);
+      await CloudVault.saveEnvelope(sessionUser.uid, envelope, CLIENT_ID);
+      const statusEl = $("cloud-status-msg");
+      if (statusEl) {
+        statusEl.textContent = `Bulutla eşitlendi • Son kayıt: ${new Date().toLocaleTimeString("tr-TR")}`;
       }
       updateCloudSyncUI("synced");
     } catch (err) {
       updateCloudSyncUI("idle");
+      toast(`Bulut kayıt hatası: ${err.message}`, "error");
+    }
+  }
+
+  async function pullCloudNow(silent = false) {
+    if (!sessionUser || !sessionPassword) return;
+    updateCloudSyncUI("syncing");
+    try {
+      const cloudEnv = await CloudVault.loadEnvelope(sessionUser.uid);
+      if (cloudEnv) {
+        const decrypted = await VaultCrypto.decryptVault(cloudEnv, sessionPassword);
+        vault = {
+          ...createEmptyVault(),
+          ...decrypted,
+          settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
+        };
+        loadSettingsToForm();
+        renderAll();
+      }
+      const statusEl = $("cloud-status-msg");
+      if (statusEl) {
+        statusEl.textContent = `Bulutla güncel • Kontrol: ${new Date().toLocaleTimeString("tr-TR")}`;
+      }
+      updateCloudSyncUI("synced");
+      if (!silent) toast("Buluttaki güncel veriler eşitlendi.", "success");
+    } catch (err) {
+      updateCloudSyncUI("idle");
       if (!silent) toast(`Bulut eşitleme hatası: ${err.message}`, "error");
     }
+  }
+
+  function startLiveCloudListener() {
+    if (!sessionUser || !sessionPassword) return;
+    CloudVault.listenEnvelope(sessionUser.uid, async (envelope, fromClientId) => {
+      if (!sessionPassword || !sessionUser || fromClientId === CLIENT_ID) return;
+      try {
+        const decrypted = await VaultCrypto.decryptVault(envelope, sessionPassword);
+        vault = {
+          ...createEmptyVault(),
+          ...decrypted,
+          settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
+        };
+        loadSettingsToForm();
+        renderAll();
+        const statusEl = $("cloud-status-msg");
+        if (statusEl) {
+          statusEl.textContent = `Diğer cihazdan anlık güncellendi • ${new Date().toLocaleTimeString("tr-TR")}`;
+        }
+        updateCloudSyncUI("synced");
+        toast("Diğer cihazdaki değişiklik anlık eşitlendi.", "info");
+      } catch {
+        // ignore if password changed on another device
+      }
+    });
   }
 
   function resetAutoLockTimer() {
@@ -472,11 +469,13 @@
     const mins = Number(vault.settings.autoLockMinutes ?? 15);
     if (mins <= 0) return;
     autoLockTimer = setTimeout(() => {
-      lockVault("Hareketsizlik nedeniyle kasa otomatik kilitlendi.");
+      lockVault("Hareketsizlik nedeniyle oturum kilitlendi.");
     }, mins * 60 * 1000);
   }
 
   function lockVault(reason = "") {
+    CloudVault.signOut();
+    sessionUser = null;
     sessionPassword = null;
     vault = null;
     if (rateTimer) clearInterval(rateTimer);
@@ -489,76 +488,29 @@
 
     $("app-shell").classList.add("hidden");
     $("auth-screen").classList.remove("hidden");
-    showAuthView("unlock");
-    $("unlock-password").value = "";
-    $("unlock-error").classList.add("hidden");
-    setTimeout(() => $("unlock-password").focus(), 40);
+    $("login-password").value = "";
+    $("login-error").classList.add("hidden");
+    setTimeout(() => {
+      if ($("login-email").value) $("login-password").focus();
+      else $("login-email").focus();
+    }, 40);
 
     if (reason) toast(reason, "info");
   }
 
-  // =========================================================================
-  // Auth Screen Views & Handlers
-  // =========================================================================
-
-  function showAuthView(mode) {
-    $("setup-form").classList.toggle("hidden", mode !== "setup");
-    $("unlock-form").classList.toggle("hidden", mode !== "unlock");
-    $("gist-restore-form").classList.toggle("hidden", mode !== "gist");
-
-    if (mode === "setup") {
-      $("auth-subtitle").textContent =
-        "İlk kez giriş yapıyorsunuz. Devam etmek için bir ana şifre belirleyin.";
-    } else if (mode === "unlock") {
-      $("auth-subtitle").textContent = pendingPairingBlob
-        ? "Cihaz eşleştirme bağlantısı algılandı. Verilerinizi bu cihaza indirmek için şifrenizi girin."
-        : "Verileriniz bu cihazda AES-256 ile kilitli. Devam etmek için şifrenizi girin.";
-    } else {
-      $("auth-subtitle").textContent =
-        "Gizli GitHub Gist yedeğinizi bu cihaza indirin.";
-    }
-  }
-
-  function evaluatePasswordStrength(pw) {
-    let score = 0;
-    if (pw.length >= 6) score += 25;
-    if (pw.length >= 10) score += 25;
-    if (/[A-ZÇĞİÖŞÜ]/.test(pw) && /[a-zçğıöşü]/.test(pw)) score += 20;
-    if (/\d/.test(pw)) score += 15;
-    if (/[^A-Za-z0-9ÇĞİÖŞÜçğıöşü]/.test(pw)) score += 15;
-
-    const fill = $("pw-strength-fill");
-    const text = $("pw-strength-text");
-    fill.style.width = `${score}%`;
-
-    if (!pw) {
-      fill.style.background = "var(--gold)";
-      text.textContent = "Güçlü bir şifre seçin (harf + rakam önerilir)";
-    } else if (score < 45) {
-      fill.style.background = "var(--negative)";
-      text.textContent = "Zayıf şifre — daha uzun ve rakamlı yapın";
-    } else if (score < 75) {
-      fill.style.background = "var(--gold)";
-      text.textContent = "Orta güçte şifre";
-    } else {
-      fill.style.background = "var(--positive)";
-      text.textContent = "Güçlü kasa şifresi";
-    }
-  }
-
-  async function enterUnlockedApp(skipCloudAutoPull = false) {
+  async function enterUnlockedApp() {
     $("auth-screen").classList.add("hidden");
     $("app-shell").classList.remove("hidden");
 
+    const accEl = $("cloud-account-email");
+    if (accEl && sessionUser) accEl.textContent = sessionUser.email || "—";
+
     populateAssetSelects();
     loadSettingsToForm();
-    updateCloudSyncUI(vault.settings.gistToken && vault.settings.gistId ? "synced" : "idle");
+    updateCloudSyncUI("synced");
     renderAll();
     resetAutoLockTimer();
-
-    if (!skipCloudAutoPull && vault.settings.gistToken && vault.settings.gistId) {
-      smartSyncWithGist(true);
-    }
+    startLiveCloudListener();
 
     await refreshRates(false);
     if (rateTimer) clearInterval(rateTimer);
@@ -1333,8 +1285,6 @@
     $("pref-autolock").value = String(s.autoLockMinutes ?? 15);
     $("pref-goal-title").value = s.goalTitle || "";
     $("pref-goal-amount").value = s.goalAmountTRY > 0 ? s.goalAmountTRY : "";
-    $("gist-token-input").value = s.gistToken || "";
-    $("gist-id-input").value = s.gistId || VaultCrypto.getSavedGistId() || "";
   }
 
   function downloadFile(content, filename, mime) {
@@ -1472,22 +1422,32 @@
   }
 
   async function importEncryptedFile(file) {
-    if (!file) return;
+    if (!file || !sessionUser || !sessionPassword) return;
     try {
       const text = await file.text();
       const envelope = JSON.parse(text);
       if (!envelope || !envelope.ct || !envelope.salt || !envelope.iv) {
         throw new Error("Geçerli bir .kasa şifreli yedek dosyası değil.");
       }
-      VaultCrypto.saveLocalEnvelope(envelope);
-      toast("Şifreli yedek yüklendi! Şimdi kasa şifrenizle açabilirsiniz.", "success");
-      if (vault) {
-        lockVault();
-      } else {
-        showAuthView("unlock");
+      let decrypted;
+      try {
+        decrypted = await VaultCrypto.decryptVault(envelope, sessionPassword);
+      } catch {
+        const oldPw = window.prompt("Bu yedek dosyası farklı bir şifreyle oluşturulmuş. Yedek şifresini girin:");
+        if (!oldPw) return;
+        decrypted = await VaultCrypto.decryptVault(envelope, oldPw);
       }
+      vault = {
+        ...createEmptyVault(),
+        ...decrypted,
+        settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
+      };
+      await persistVault(true);
+      loadSettingsToForm();
+      renderAll();
+      toast("Şifreli yedek çözüldü ve bulut hesabınıza aktarıldı!", "success");
     } catch (err) {
-      toast(err.message || "Dosya okunamadı.", "error");
+      toast(err.message || "Yedek dosyası açılamadı.", "error");
     }
   }
 
@@ -1517,144 +1477,91 @@
       });
     });
 
-    $("setup-password").addEventListener("input", (e) => {
-      evaluatePasswordStrength(e.target.value);
-    });
-
-    // Setup Vault Form
-    $("setup-form").addEventListener("submit", async (e) => {
+    // Firebase Email + Password Login Form
+    $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const pw = $("setup-password").value;
-      const pw2 = $("setup-password-confirm").value;
-      const errEl = $("setup-error");
+      const email = $("login-email").value.trim();
+      const pw = $("login-password").value;
+      const errEl = $("login-error");
       errEl.classList.add("hidden");
 
-      if (pw.length < 6) {
-        errEl.textContent = "Şifre en az 6 karakter olmalıdır.";
-        errEl.classList.remove("hidden");
-        return;
-      }
-      if (pw !== pw2) {
-        errEl.textContent = "Girilen şifreler birbiriyle eşleşmiyor.";
-        errEl.classList.remove("hidden");
-        return;
-      }
-
-      const btn = $("setup-submit-btn");
+      const btn = $("login-submit-btn");
       btn.disabled = true;
-      btn.textContent = "Şifreleniyor…";
+      btn.textContent = "Giriş Yapılıyor…";
 
       try {
-        vault = createEmptyVault();
-        if ($("setup-sample-data").checked) {
-          vault.transactions = createSampleTransactions();
-        }
+        const user = await CloudVault.signIn(email, pw);
+        localStorage.setItem(LAST_EMAIL_KEY, email);
+        sessionUser = user;
         sessionPassword = pw;
-        await persistVault(false);
-        toast("Kasanız AES-256 ile oluşturuldu ve kilitlendi.", "success");
+
+        const cloudEnv = await CloudVault.loadEnvelope(user.uid);
+        if (cloudEnv) {
+          try {
+            const decrypted = await VaultCrypto.decryptVault(cloudEnv, pw);
+            vault = {
+              ...createEmptyVault(),
+              ...decrypted,
+              settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
+            };
+          } catch {
+            // Password may have been reset from Firebase Console; ask previous encryption password
+            const prevPw = window.prompt(
+              "Buluttaki veriniz önceki şifrenizle şifrelenmiş. Çözmek için önceki şifrenizi girin:"
+            );
+            if (!prevPw) {
+              await CloudVault.signOut();
+              sessionUser = null;
+              sessionPassword = null;
+              throw new Error("Veri çözülemedi.");
+            }
+            const decrypted = await VaultCrypto.decryptVault(cloudEnv, prevPw);
+            vault = {
+              ...createEmptyVault(),
+              ...decrypted,
+              settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
+            };
+            await persistVault(true);
+            toast("Veriniz yeni şifrenizle yeniden şifrelendi.", "success");
+          }
+        } else {
+          // First login on Firebase: auto-migrate existing local vault if same password!
+          let migrated = false;
+          if (VaultCrypto.hasLocalVault()) {
+            try {
+              const localEnv = VaultCrypto.loadLocalEnvelope();
+              const decLocal = await VaultCrypto.decryptVault(localEnv, pw);
+              vault = {
+                ...createEmptyVault(),
+                ...decLocal,
+                settings: { ...createEmptyVault().settings, ...(decLocal.settings || {}) },
+              };
+              await persistVault(true);
+              VaultCrypto.clearLocalVault();
+              migrated = true;
+            } catch {
+              // Different local password — user can migrate via Settings > Eski Yerel Kayıt
+              vault = createEmptyVault();
+              await persistVault(true);
+            }
+          } else {
+            vault = createEmptyVault();
+            await persistVault(true);
+          }
+
+          if (migrated) {
+            toast("Bu bilgisayardaki tüm verileriniz otomatik olarak buluta aktarıldı!", "success");
+          }
+        }
+
+        $("login-password").value = "";
         await enterUnlockedApp();
       } catch (err) {
-        errEl.textContent = err.message || "Kasa oluşturulamadı.";
-        errEl.classList.remove("hidden");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Kasayı Oluştur ve Kilitle";
-      }
-    });
-
-    // Unlock Vault Form (also handles 1-tap encrypted #pair=... mobile pairing)
-    $("unlock-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const pw = $("unlock-password").value;
-      const errEl = $("unlock-error");
-      errEl.classList.add("hidden");
-
-      const btn = $("unlock-submit-btn");
-      btn.disabled = true;
-      btn.textContent = pendingPairingBlob ? "Cihaz Eşleştiriliyor…" : "Açılıyor…";
-
-      try {
-        if (pendingPairingBlob) {
-          const creds = await VaultCrypto.decodePairingToken(pendingPairingBlob, pw);
-          const cloudEnv = await VaultCrypto.pullFromGist(creds.gistToken, creds.gistId);
-          const decrypted = await VaultCrypto.decryptVault(cloudEnv, pw);
-          vault = {
-            ...createEmptyVault(),
-            ...decrypted,
-            settings: {
-              ...createEmptyVault().settings,
-              ...(decrypted.settings || {}),
-              gistToken: creds.gistToken,
-              gistId: creds.gistId,
-            },
-          };
-          sessionPassword = pw;
-          VaultCrypto.saveLocalEnvelope(cloudEnv);
-          pendingPairingBlob = "";
-          if (window.history && window.history.replaceState) {
-            window.history.replaceState(null, "", window.location.pathname + window.location.search);
-          }
-          $("unlock-password").value = "";
-          toast("Cihaz eşleştirildi ve tüm verileriniz yüklendi!", "success");
-          await enterUnlockedApp(true);
-          return;
-        }
-
-        const envelope = VaultCrypto.loadLocalEnvelope();
-        const decrypted = await VaultCrypto.decryptVault(envelope, pw);
-        vault = {
-          ...createEmptyVault(),
-          ...decrypted,
-          settings: { ...createEmptyVault().settings, ...(decrypted.settings || {}) },
-        };
-        sessionPassword = pw;
-        $("unlock-password").value = "";
-        await enterUnlockedApp(false);
-      } catch (err) {
-        errEl.textContent = err.message || "Şifre hatalı.";
+        errEl.textContent = err.message || "Giriş yapılamadı.";
         errEl.classList.remove("hidden");
       } finally {
         btn.disabled = false;
         btn.textContent = "Giriş Yap";
-      }
-    });
-
-    // Auth Restore buttons (first-time setup on a new device)
-    $("auth-restore-file-btn").addEventListener("click", () => $("auth-file-input").click());
-    $("auth-file-input").addEventListener("change", (e) => {
-      importEncryptedFile(e.target.files[0]);
-      e.target.value = "";
-    });
-
-    $("auth-restore-gist-btn").addEventListener("click", () => {
-      $("restore-gist-id").value = VaultCrypto.getSavedGistId();
-      showAuthView("gist");
-    });
-    $("restore-gist-back-btn").addEventListener("click", () => {
-      showAuthView(VaultCrypto.hasLocalVault() ? "unlock" : "setup");
-    });
-
-    $("gist-restore-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const errEl = $("restore-gist-error");
-      errEl.classList.add("hidden");
-      const btn = $("restore-gist-submit-btn");
-      btn.disabled = true;
-      btn.textContent = "İndiriliyor…";
-      try {
-        const env = await VaultCrypto.pullFromGist(
-          $("restore-gist-token").value,
-          $("restore-gist-id").value
-        );
-        VaultCrypto.saveLocalEnvelope(env);
-        toast("Gizli Gist yedeği indirildi! Şimdi şifrenizle giriş yapın.", "success");
-        showAuthView("unlock");
-      } catch (err) {
-        errEl.textContent = err.message;
-        errEl.classList.remove("hidden");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Kasayı İndir";
       }
     });
 
@@ -1671,7 +1578,7 @@
 
     $("refresh-rates-btn").addEventListener("click", () => refreshRates(false));
     $("markets-refresh-btn").addEventListener("click", () => refreshRates(false));
-    $("cloud-sync-btn").addEventListener("click", () => smartSyncWithGist(false));
+    $("cloud-sync-btn").addEventListener("click", () => pullCloudNow(false));
 
     $("privacy-toggle-btn").addEventListener("click", () => {
       const on = document.body.classList.toggle("privacy-mode");
@@ -1836,7 +1743,7 @@
 
       const portfolio = computePortfolio();
       recordDailySnapshot(portfolio);
-      await persistVault(Boolean(vault.settings.gistToken));
+      await persistVault(true);
       renderAll();
       closeTxModal();
       toast(editId ? "İşlem güncellendi." : "İşlem şifreli kasaya kaydedildi.", "success");
@@ -1847,7 +1754,7 @@
       if (!editId) return;
       if (!window.confirm("Bu işlemi silmek istediğinize emin misiniz?")) return;
       vault.transactions = vault.transactions.filter((t) => t.id !== editId);
-      await persistVault(Boolean(vault.settings.gistToken));
+      await persistVault(true);
       renderAll();
       closeTxModal();
       toast("İşlem silindi.", "info");
@@ -1938,7 +1845,7 @@
 
       const portfolio = computePortfolio();
       recordDailySnapshot(portfolio);
-      await persistVault(Boolean(vault.settings.gistToken));
+      await persistVault(true);
       renderAll();
       closeImportModal();
       toast(`${chosen.length} işlem şifreli kasaya eklendi!`, "success");
@@ -1956,14 +1863,14 @@
       } else {
         delete vault.settings.manualRates[id];
       }
-      await persistVault(false);
+      await persistVault(true);
       renderAll();
       toast("Özel kur güncellendi.", "info");
     });
 
     $("reset-manual-rates-btn").addEventListener("click", async () => {
       vault.settings.manualRates = {};
-      await persistVault(false);
+      await persistVault(true);
       renderAll();
       toast("Tüm manuel kurlar sıfırlandı, canlı kurlar aktif.", "success");
     });
@@ -1986,7 +1893,7 @@
       vault.settings.autoLockMinutes = Number($("pref-autolock").value);
       vault.settings.goalTitle = $("pref-goal-title").value.trim();
       vault.settings.goalAmountTRY = Number($("pref-goal-amount").value) || 0;
-      await persistVault(Boolean(vault.settings.gistToken));
+      await persistVault(true);
       resetAutoLockTimer();
       renderAll();
       toast("Tercihler kaydedildi.", "success");
@@ -2009,69 +1916,53 @@
       e.target.value = "";
     });
 
-    // Settings: GitHub Gist Sync & 1-Tap Device Pairing Link
-    $("gist-settings-form").addEventListener("submit", async (e) => {
+    // Settings: Firebase Manual Sync & Legacy Local Migration
+    $("cloud-manual-sync-btn").addEventListener("click", () => pullCloudNow(false));
+
+    $("legacy-import-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const token = $("gist-token-input").value.trim();
-      const gistId = $("gist-id-input").value.trim();
-      if (!token) {
-        toast("Lütfen gist izinli GitHub token girin.", "error");
-        return;
-      }
-      const btn = $("gist-save-btn");
-      btn.disabled = true;
-      btn.textContent = "Eşitleniyor…";
+      const oldPw = $("legacy-pw-input").value;
+      if (!oldPw) return;
       try {
-        vault.settings.gistToken = token;
-        vault.settings.gistId = gistId;
+        const localEnv = VaultCrypto.loadLocalEnvelope();
+        if (!localEnv) {
+          toast("Eski yerel kayıt bulunamadı.", "info");
+          updateCloudSyncUI("synced");
+          return;
+        }
+        const decLocal = await VaultCrypto.decryptVault(localEnv, oldPw);
+        const oldTxs = Array.isArray(decLocal.transactions) ? decLocal.transactions : [];
+        if (oldTxs.length > 0) {
+          const existingIds = new Set((vault.transactions || []).map((t) => t.id));
+          oldTxs.forEach((tx) => {
+            if (!existingIds.has(tx.id)) vault.transactions.push(tx);
+          });
+        }
+        if (decLocal.settings) {
+          vault.settings = { ...vault.settings, ...decLocal.settings };
+        }
         await persistVault(true);
-        if (vault.settings.gistId) {
-          toast("Bulut eşitleme aktif! Artık eşleştirme linkini kopyalayıp telefonunuzda açabilirsiniz.", "success");
-        }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Bulut Eşitlemeyi Aktif Et";
+        VaultCrypto.clearLocalVault();
+        $("legacy-pw-input").value = "";
+        updateCloudSyncUI("synced");
+        loadSettingsToForm();
+        renderAll();
+        toast(`${oldTxs.length} eski işlem bulut hesabınıza aktarıldı!`, "success");
+      } catch {
+        toast("Eski yerel kasa şifresi hatalı.", "error");
       }
     });
 
-    $("gist-pull-btn").addEventListener("click", async () => {
-      const token = $("gist-token-input").value.trim();
-      const gistId = $("gist-id-input").value.trim();
-      if (!token || !gistId) {
-        toast("Önce bulut eşitlemeyi aktif edin (Token ve Gist ID gerekli).", "error");
+    $("legacy-dismiss-btn").addEventListener("click", () => {
+      if (!window.confirm("Bu tarayıcıdaki eski yerel kasa kaydı silinsin mi? (Bulut hesabınız etkilenmez.)")) {
         return;
       }
-      vault.settings.gistToken = token;
-      vault.settings.gistId = gistId;
-      await smartSyncWithGist(false);
+      VaultCrypto.clearLocalVault();
+      updateCloudSyncUI("synced");
+      toast("Eski yerel kayıt temizlendi.", "info");
     });
 
-    $("copy-pair-link-btn").addEventListener("click", async () => {
-      if (!vault || !vault.settings.gistToken || !vault.settings.gistId || !sessionPassword) {
-        toast("Önce bulut eşitlemeyi aktif edin.", "error");
-        return;
-      }
-      try {
-        const pairToken = await VaultCrypto.encodePairingToken(
-          vault.settings.gistToken,
-          vault.settings.gistId,
-          sessionPassword
-        );
-        const baseUrl = window.location.origin + window.location.pathname;
-        const pairUrl = `${baseUrl}#pair=${encodeURIComponent(pairToken)}`;
-
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(pairUrl);
-          toast("Şifreli eşleştirme linki kopyalandı! Kendinize gönderip telefonunuzda açın.", "success");
-        } else {
-          window.prompt("Aşağıdaki şifreli eşleştirme linkini kopyalayın:", pairUrl);
-        }
-      } catch (err) {
-        toast(err.message || "Eşleştirme linki oluşturulamadı.", "error");
-      }
-    });
-
-    // Settings: Change Master Password
+    // Settings: Change Firebase Auth Password + Re-encrypt Cloud Vault
     $("change-pw-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const cur = $("current-pw-input").value;
@@ -2091,27 +1982,32 @@
         return;
       }
 
-      sessionPassword = next;
-      await persistVault(Boolean(vault.settings.gistToken));
-      $("current-pw-input").value = "";
-      $("new-pw-input").value = "";
-      $("new-pw-confirm-input").value = "";
-      toast("Ana kasa şifreniz güncellendi ve tüm veriler yeniden şifrelendi.", "success");
+      try {
+        await CloudVault.changePassword(next);
+        sessionPassword = next;
+        await persistVault(true);
+        $("current-pw-input").value = "";
+        $("new-pw-input").value = "";
+        $("new-pw-confirm-input").value = "";
+        toast("Giriş şifreniz güncellendi ve buluttaki tüm veriler yeniden şifrelendi.", "success");
+      } catch (err) {
+        toast(err.message || "Şifre güncellenemedi.", "error");
+      }
     });
 
-    // Danger Zone Wipe
-    $("danger-wipe-btn").addEventListener("click", () => {
+    // Danger Zone Wipe (Clears all transactions in cloud vault)
+    $("danger-wipe-btn").addEventListener("click", async () => {
       if (
         !window.confirm(
-          "DİKKAT: Bu cihazdaki tüm şifreli birikim verileri kalıcı olarak silinecek! Emin misiniz?"
+          "DİKKAT: Hesabınızdaki tüm işlemler kalıcı olarak silinecek! Önce yedek almanız önerilir. Devam edilsin mi?"
         )
       ) {
         return;
       }
-      VaultCrypto.clearLocalVault();
-      lockVault();
-      showAuthView("setup");
-      toast("Kasa verileri bu cihazdan silindi.", "info");
+      vault = createEmptyVault();
+      await persistVault(true);
+      renderAll();
+      toast("Tüm kayıtlar temizlendi.", "info");
     });
 
     // Activity listeners for auto-lock
@@ -2134,17 +2030,12 @@
     const savedTheme = localStorage.getItem(THEME_KEY) || "dark";
     applyTheme(savedTheme);
 
-    const hash = window.location.hash || "";
-    if (hash.startsWith("#pair=") && hash.length > 10) {
-      pendingPairingBlob = decodeURIComponent(hash.slice(6));
-      showAuthView("unlock");
-      setTimeout(() => $("unlock-password").focus(), 40);
-    } else if (VaultCrypto.hasLocalVault()) {
-      showAuthView("unlock");
-      setTimeout(() => $("unlock-password").focus(), 40);
+    const lastEmail = localStorage.getItem(LAST_EMAIL_KEY) || "";
+    if (lastEmail) {
+      $("login-email").value = lastEmail;
+      setTimeout(() => $("login-password").focus(), 40);
     } else {
-      showAuthView("setup");
-      setTimeout(() => $("setup-password").focus(), 40);
+      setTimeout(() => $("login-email").focus(), 40);
     }
 
     bindEvents();
