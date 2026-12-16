@@ -2329,6 +2329,8 @@
     }
   }
 
+  let shareDiagMessage = "";
+
   async function discoverAccessibleVaults(user, ownDocData) {
     const emailNorm = CloudVault.normalizeEmail(user.email);
     const list = [
@@ -2355,10 +2357,12 @@
     }
 
     // 2. Also check direct invite link (?shared=...) and previously linked vault UIDs
+    let pendingFromLink = "";
     const candidateUids = [];
     try {
       const pending = sessionStorage.getItem(PENDING_SHARED_KEY);
       if (pending) {
+        pendingFromLink = pending;
         candidateUids.push(pending);
         sessionStorage.removeItem(PENDING_SHARED_KEY);
       }
@@ -2372,6 +2376,7 @@
     }
 
     const newlyLinked = [];
+    let directError = null;
     for (const cid of candidateUids) {
       if (!cid || seen.has(cid)) continue;
       try {
@@ -2386,8 +2391,10 @@
             ownerEmail: sharedDoc.ownerEmail || "",
           });
         }
-      } catch {
-        // Not authorized or revoked — ignore cleanly
+      } catch (err) {
+        if (cid === pendingFromLink) {
+          directError = (err && err.code) || (err && err.message) || "permission-denied";
+        }
       }
     }
 
@@ -2398,7 +2405,31 @@
       CloudVault.saveLinkedVaults(user.uid, allLinked);
     }
 
-    return { vaults: list, queryError: queryRes.error };
+    // Build clear diagnostic message if any error occurred
+    let diag = "";
+    if (directError) {
+      diag = `Davet linkindeki ortak kasaya erişim reddedildi (${directError}). Giriş yaptığınız e-posta (${emailNorm}) kasa sahibinin yetki verdiği listede birebir aynı yazılmış olmalı ve Firebase Firestore kuralları yayınlanmış olmalıdır.`;
+    } else if (queryRes.error && list.length === 1) {
+      diag = `Ortak kasa sorgusu engellendi (${queryRes.error}). Firebase Console → Firestore → Kurallar ekranında ortak kasa kuralının Yayınla (Publish) yapıldığını kontrol edin.`;
+    }
+    shareDiagMessage = diag;
+
+    return {
+      vaults: list,
+      directSharedUid: pendingFromLink && seen.has(pendingFromLink) ? pendingFromLink : "",
+      diag,
+    };
+  }
+
+  function updateShareDiagBanner() {
+    const el = $("share-diag-banner");
+    if (!el) return;
+    if (shareDiagMessage) {
+      el.textContent = shareDiagMessage;
+      el.classList.remove("hidden");
+    } else {
+      el.classList.add("hidden");
+    }
   }
 
   async function finishCloudLogin(user, password = null) {
@@ -2465,11 +2496,14 @@
     const discovered = await discoverAccessibleVaults(user, docData);
     availableVaults = discovered.vaults;
 
-    // Pick saved vault choice, OR auto-enter shared vault if user's own vault is empty
+    // Pick direct invite link first, else saved choice, else auto-enter shared vault if own vault is empty
     const savedUid = localStorage.getItem(ACTIVE_VAULT_KEY);
     const savedChoice = savedUid ? availableVaults.find((v) => v.uid === savedUid) : null;
     let targetChoice = savedChoice || availableVaults[0];
-    if (!savedChoice && (vault.transactions || []).length === 0 && availableVaults.length > 1) {
+    if (discovered.directSharedUid) {
+      const directChoice = availableVaults.find((v) => v.uid === discovered.directSharedUid);
+      if (directChoice) targetChoice = directChoice;
+    } else if (!savedChoice && (vault.transactions || []).length === 0 && availableVaults.length > 1) {
       targetChoice = availableVaults[1];
     }
 
@@ -2493,6 +2527,10 @@
 
     $("login-password").value = "";
     await enterUnlockedApp();
+    updateShareDiagBanner();
+    if (discovered.diag) {
+      toast(discovered.diag, "error");
+    }
   }
 
   // =========================================================================
@@ -3335,6 +3373,35 @@
         toast("Davet mesajı panoya kopyalandı!", "success");
       } catch {
         window.prompt("Aşağıdaki davet mesajını kopyalayıp gönderebilirsiniz:", msg);
+      }
+    });
+
+    $("share-check-btn").addEventListener("click", async () => {
+      if (!sessionUser) return;
+      const btn = $("share-check-btn");
+      btn.disabled = true;
+      btn.textContent = "Kontrol ediliyor…";
+      try {
+        const ownDoc = await CloudVault.loadVaultDoc(sessionUser.uid).catch(() => null);
+        const discovered = await discoverAccessibleVaults(sessionUser, ownDoc);
+        availableVaults = discovered.vaults;
+        renderVaultSwitcherAndSharing();
+        updateShareDiagBanner();
+        const shared = availableVaults.filter((v) => !v.isOwner);
+        if (shared.length > 0) {
+          toast(`${shared.length} ortak kasa bulundu, açılıyor…`, "success");
+          await switchActiveVault(shared[0].uid);
+        } else if (discovered.diag) {
+          toast(discovered.diag, "error");
+        } else {
+          const em = CloudVault.normalizeEmail(sessionUser.email);
+          shareDiagMessage = `E-postanız (${em}) için paylaşılmış bir ortak kasa bulunamadı. Kasa sahibinin yetki listesinde tam olarak "${em}" yazdığından emin olun.`;
+          updateShareDiagBanner();
+          toast("Paylaşılan ortak kasa bulunamadı.", "info");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Ortak Kasaları Kontrol Et";
       }
     });
 
