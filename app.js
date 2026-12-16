@@ -939,9 +939,11 @@
     $("tx-filter-asset").innerHTML = `<option value="ALL">Tüm Varlıklar</option>` + optionsHtml;
     $("conv-from").innerHTML = optionsHtml;
     $("conv-to").innerHTML = optionsHtml;
+    $("import-default-asset").innerHTML = optionsHtml;
 
     $("conv-from").value = "GRA";
     $("conv-to").value = "TRY";
+    $("import-default-asset").value = "GRA";
   }
 
   function updateConverter() {
@@ -1045,24 +1047,125 @@
   }
 
   function exportCSV() {
-    const headers = ["Tarih", "Islem", "Varlik", "Miktar", "Birim_Fiyat_TRY", "Toplam_TRY", "Yer", "Not"];
-    const rows = (vault.transactions || []).map((tx) => {
-      const total = ((Number(tx.qty) || 0) * (Number(tx.unitPrice) || 0)).toFixed(2);
-      const cells = [
-        tx.date,
-        tx.type === "buy" ? "Alim" : "Satim",
-        tx.asset,
-        tx.qty,
-        tx.unitPrice,
-        total,
-        tx.location || "",
-        tx.note || "",
-      ];
-      return cells.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",");
-    });
-    const csv = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+    const csv = LedgerIO.buildCSV(vault.transactions || []);
     downloadFile(csv, `birikim-kasasi-islemler-${todayISO()}.csv`, "text/csv;charset=utf-8");
-    toast("CSV işlem listesi indirildi.", "success");
+    toast("İşlem defteri CSV olarak indirildi.", "success");
+  }
+
+  function exportJSON() {
+    const json = LedgerIO.buildJSON(vault.transactions || []);
+    downloadFile(json, `birikim-kasasi-islemler-${todayISO()}.json`, "application/json;charset=utf-8");
+    toast("İşlem defteri JSON olarak indirildi.", "success");
+  }
+
+  // =========================================================================
+  // Bulk Import Modal (Not Defteri .txt / CSV / JSON)
+  // =========================================================================
+
+  let parsedImportRows = [];
+  let importFilename = "";
+
+  function openImportModal() {
+    parsedImportRows = [];
+    importFilename = "";
+    $("import-textarea").value = "";
+    $("import-file-badge").textContent = "";
+    $("import-location").value = "";
+    $("import-price-mode").value = "auto";
+    $("import-default-asset").value = "GRA";
+    $("import-preview-wrap").classList.add("hidden");
+    $("import-confirm-btn").disabled = true;
+    $("import-confirm-btn").textContent = "İşlemleri Kasaya Ekle";
+    $("import-modal").classList.remove("hidden");
+    setTimeout(() => $("import-textarea").focus(), 40);
+  }
+
+  function closeImportModal() {
+    $("import-modal").classList.add("hidden");
+  }
+
+  function refreshImportPreview() {
+    const raw = $("import-textarea").value || "";
+    if (!raw.trim()) {
+      parsedImportRows = [];
+      $("import-preview-wrap").classList.add("hidden");
+      $("import-confirm-btn").disabled = true;
+      $("import-confirm-btn").textContent = "İşlemleri Kasaya Ekle";
+      return;
+    }
+
+    const { format, rows } = LedgerIO.autoParseContent(raw, importFilename, {
+      priceMode: $("import-price-mode").value,
+      defaultAsset: $("import-default-asset").value,
+    });
+
+    parsedImportRows = rows.map((r) => ({ ...r, selected: r.ok }));
+
+    const okRows = parsedImportRows.filter((r) => r.ok);
+    const errCount = parsedImportRows.length - okRows.length;
+    const totalTRY = okRows.reduce((s, r) => s + (r.totalTRY || 0), 0);
+
+    const fmtLabel = format === "csv" ? "CSV" : format === "json" ? "JSON" : "Not Defteri";
+    $("import-summary-text").textContent =
+      errCount > 0
+        ? `${fmtLabel}: ${okRows.length} geçerli, ${errCount} hatalı satır`
+        : `${fmtLabel}: ${okRows.length} işlem başarıyla algılandı`;
+    $("import-summary-total").textContent = `Toplam: ${fmtTRY(totalTRY)}`;
+
+    $("import-preview-tbody").innerHTML = parsedImportRows
+      .map((r, i) => {
+        if (!r.ok) {
+          return `
+            <tr class="import-row-err">
+              <td></td>
+              <td colspan="6" class="mono" style="font-size:12px;">Satır ${r.lineNumber}: ${escapeHtml(r.raw || "(boş)")}</td>
+              <td><span class="row-err-pill">${escapeHtml(r.error)}</span></td>
+            </tr>
+          `;
+        }
+        const asset = RateEngine.ASSET_MAP[r.tx.asset] || { name: r.tx.asset, unit: "", color: "#888" };
+        const badge =
+          r.tx.type === "buy"
+            ? `<span class="badge badge-buy">Alım</span>`
+            : `<span class="badge badge-sell">Satım</span>`;
+        const statusNote = r.inferredYear
+          ? "Hazır (yıl tamamlandı)"
+          : r.missingDate
+          ? "Hazır (bugün)"
+          : "Hazır";
+        return `
+          <tr>
+            <td><input type="checkbox" class="import-row-cb" data-import-idx="${i}" ${r.selected ? "checked" : ""} /></td>
+            <td class="mono">${escapeHtml(r.tx.date)}</td>
+            <td>${badge}</td>
+            <td>
+              <div class="asset-cell">
+                <span class="asset-dot" style="background:${asset.color}"></span>
+                <span>${escapeHtml(asset.short)}</span>
+              </div>
+            </td>
+            <td class="num">${fmtQty(r.tx.qty, r.tx.asset)} ${escapeHtml(asset.unit)}</td>
+            <td class="num">${fmtTRY(r.tx.unitPrice)}</td>
+            <td class="num"><strong>${fmtTRY(r.totalTRY)}</strong></td>
+            <td><span class="row-ok-pill">✓ ${statusNote}</span></td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    $("import-select-all").checked = okRows.length > 0;
+    $("import-preview-wrap").classList.remove("hidden");
+    updateImportConfirmState();
+  }
+
+  function updateImportConfirmState() {
+    const selected = parsedImportRows.filter((r) => r.ok && r.selected);
+    const btn = $("import-confirm-btn");
+    btn.disabled = selected.length === 0;
+    btn.textContent =
+      selected.length > 0
+        ? `${selected.length} İşlemi Kasaya Ekle`
+        : "İşlemleri Kasaya Ekle";
   }
 
   async function importEncryptedFile(file) {
@@ -1395,11 +1498,96 @@
       toast("İşlem silindi.", "info");
     });
 
-    // Filters & CSV
+    // Filters, Export (CSV / JSON) & Bulk Import (Not Defteri / CSV / JSON)
     $("tx-search").addEventListener("input", renderTransactionsTable);
     $("tx-filter-asset").addEventListener("change", renderTransactionsTable);
     $("tx-filter-type").addEventListener("change", renderTransactionsTable);
     $("export-csv-btn").addEventListener("click", exportCSV);
+    $("export-json-btn").addEventListener("click", exportJSON);
+
+    $("open-import-modal-btn").addEventListener("click", openImportModal);
+    $("import-modal-close").addEventListener("click", closeImportModal);
+    $("import-cancel-btn").addEventListener("click", closeImportModal);
+    $("import-modal").addEventListener("click", (e) => {
+      if (e.target === $("import-modal")) closeImportModal();
+    });
+
+    $("import-pick-file-btn").addEventListener("click", () => $("import-file-input").click());
+    $("import-file-input").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      importFilename = file.name || "";
+      $("import-file-badge").textContent = `Seçilen dosya: ${importFilename}`;
+      $("import-textarea").value = await file.text();
+      refreshImportPreview();
+    });
+
+    $("import-clear-btn").addEventListener("click", () => {
+      importFilename = "";
+      $("import-file-badge").textContent = "";
+      $("import-textarea").value = "";
+      refreshImportPreview();
+    });
+
+    $("import-textarea").addEventListener("input", () => {
+      importFilename = "";
+      $("import-file-badge").textContent = "";
+      refreshImportPreview();
+    });
+    $("import-price-mode").addEventListener("change", refreshImportPreview);
+    $("import-default-asset").addEventListener("change", refreshImportPreview);
+
+    $("import-select-all").addEventListener("change", (e) => {
+      const checked = e.target.checked;
+      parsedImportRows.forEach((r) => {
+        if (r.ok) r.selected = checked;
+      });
+      document.querySelectorAll(".import-row-cb").forEach((cb) => {
+        cb.checked = checked;
+      });
+      updateImportConfirmState();
+    });
+
+    $("import-preview-tbody").addEventListener("change", (e) => {
+      const cb = e.target.closest(".import-row-cb");
+      if (!cb) return;
+      const idx = Number(cb.dataset.importIdx);
+      if (parsedImportRows[idx]) {
+        parsedImportRows[idx].selected = cb.checked;
+        const okRows = parsedImportRows.filter((r) => r.ok);
+        $("import-select-all").checked = okRows.length > 0 && okRows.every((r) => r.selected);
+        updateImportConfirmState();
+      }
+    });
+
+    $("import-confirm-btn").addEventListener("click", async () => {
+      const chosen = parsedImportRows.filter((r) => r.ok && r.selected);
+      if (chosen.length === 0) return;
+
+      const defaultLoc = $("import-location").value.trim();
+      const baseTime = Date.now();
+      chosen.forEach((r, idx) => {
+        vault.transactions.push({
+          id: uid(),
+          type: r.tx.type,
+          asset: r.tx.asset,
+          qty: r.tx.qty,
+          unitPrice: r.tx.unitPrice,
+          date: r.tx.date,
+          location: r.tx.location || defaultLoc,
+          note: r.tx.note || "",
+          createdAt: baseTime + idx,
+        });
+      });
+
+      const portfolio = computePortfolio();
+      recordDailySnapshot(portfolio);
+      await persistVault(Boolean(vault.settings.gistToken));
+      renderAll();
+      closeImportModal();
+      toast(`${chosen.length} işlem şifreli kasaya eklendi!`, "success");
+    });
 
     // Markets manual override
     $("markets-tbody").addEventListener("change", async (e) => {
@@ -1560,10 +1748,11 @@
       }, { passive: true });
     });
 
-    // ESC closes modal
+    // ESC closes modals
     window.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !$("tx-modal").classList.contains("hidden")) {
-        closeTxModal();
+      if (e.key === "Escape") {
+        if (!$("tx-modal").classList.contains("hidden")) closeTxModal();
+        if (!$("import-modal").classList.contains("hidden")) closeImportModal();
       }
     });
   }

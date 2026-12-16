@@ -348,7 +348,9 @@
               <p class="section-desc">Tüm geçmiş işlemleriniz şifreli kasada saklanır</p>
             </div>
             <div class="section-actions">
+              <button type="button" id="open-import-modal-btn" class="btn btn-ghost btn-sm">Not / Dosya İçe Aktar</button>
               <button type="button" id="export-csv-btn" class="btn btn-ghost btn-sm">CSV İndir</button>
+              <button type="button" id="export-json-btn" class="btn btn-ghost btn-sm">JSON İndir</button>
               <button type="button" id="add-tx-from-ledger-btn" class="btn btn-primary btn-sm">+ Yeni İşlem</button>
             </div>
           </div>
@@ -659,11 +661,96 @@
     </div>
   </div>
 
+  <!-- ==================== BULK IMPORT MODAL (TXT / CSV / JSON) ==================== -->
+  <div id="import-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <div>
+          <h2 id="import-modal-title">Not Defteri / CSV / JSON İçe Aktar</h2>
+          <p class="section-desc">Notlarınızı yapıştırın veya .txt, .csv, .json dosyası seçin — sistem tarih, miktar ve birim maliyeti otomatik çıkarır.</p>
+        </div>
+        <button type="button" class="icon-btn" id="import-modal-close" aria-label="Kapat">✕</button>
+      </div>
+
+      <div class="modal-form">
+        <div class="import-toolbar">
+          <button type="button" id="import-pick-file-btn" class="btn btn-ghost btn-sm">Dosya Seç (.txt / .csv / .json)</button>
+          <input type="file" id="import-file-input" accept=".txt,.csv,.json,text/plain,text/csv,application/json" class="hidden" />
+          <span id="import-file-badge" class="muted-inline"></span>
+          <button type="button" id="import-clear-btn" class="link-btn-xs">Temizle</button>
+        </div>
+
+        <div class="field">
+          <label for="import-textarea">Notlarınızı Yapıştırın (Her satır bir işlem)</label>
+          <textarea
+            id="import-textarea"
+            class="import-textarea mono"
+            rows="6"
+            placeholder="Örnek:&#10;23 mart 2026 16.28 gram 100 bin&#10;22 Temmuz 2026 3,79 gram 24 bin&#10;24 kasım 5.03 gram 30 bin&#10;10 haziran 2026 500 dolar 25.5 bin"
+          ></textarea>
+        </div>
+
+        <div class="import-controls">
+          <div class="field">
+            <label for="import-price-mode">Sondaki Tutar Yorumu</label>
+            <select id="import-price-mode">
+              <option value="auto">Otomatik (Genellikle Toplam Ödenen ₺)</option>
+              <option value="total">Her Zaman Toplam Ödenen (₺)</option>
+              <option value="unit">Her Zaman Birim Fiyat (₺)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="import-default-asset">Varlık Belirtilmemişse</label>
+            <select id="import-default-asset"></select>
+          </div>
+          <div class="field">
+            <label for="import-location">Saklama Yeri (İsteğe Bağlı)</label>
+            <input id="import-location" type="text" placeholder="Örn: Banka / Fiziki Kasa" />
+          </div>
+        </div>
+
+        <div id="import-preview-wrap" class="hidden">
+          <div class="import-summary-bar">
+            <span id="import-summary-text">0 işlem algılandı</span>
+            <span id="import-summary-total" class="mono"></span>
+          </div>
+
+          <div class="import-preview-scroll">
+            <table class="data-table import-preview-table">
+              <thead>
+                <tr>
+                  <th style="width:32px;"><input type="checkbox" id="import-select-all" checked aria-label="Tümünü seç" /></th>
+                  <th>Tarih</th>
+                  <th>Tür</th>
+                  <th>Varlık</th>
+                  <th class="num">Miktar</th>
+                  <th class="num">Birim Fiyat</th>
+                  <th class="num">Toplam (₺)</th>
+                  <th>Durum</th>
+                </tr>
+              </thead>
+              <tbody id="import-preview-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <span class="muted-inline" id="import-hint-text">Aktarılan tüm kayıtlar AES-256 ile şifrelenir.</span>
+          <div class="modal-footer-right">
+            <button type="button" id="import-cancel-btn" class="btn btn-ghost">İptal</button>
+            <button type="button" id="import-confirm-btn" class="btn btn-primary" disabled>İşlemleri Kasaya Ekle</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script src="./crypto.js"></script>
   <script src="./rates.js"></script>
+  <script src="./importer.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
