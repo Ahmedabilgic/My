@@ -1540,10 +1540,10 @@ button, input, select {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  right: 0;
+  min-width: max(100%, 248px);
   z-index: 95;
-  max-height: 290px;
-  overflow-y: auto;
+  max-height: none;
+  overflow-y: visible;
   padding: 5px;
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
@@ -1559,13 +1559,14 @@ button, input, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: 10px;
+  padding: 7px 10px;
   border: none;
   border-radius: 7px;
   background: transparent;
   color: var(--text);
   font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
   text-align: left;
   transition: background-color 0.12s ease;
@@ -1867,5 +1868,12 @@ button, input, select {
 
   .auth-card {
     padding: 26px 20px 22px;
+  }
+
+  .asset-picker-menu {
+    right: 0;
+    min-width: 100%;
+    max-height: 55vh;
+    overflow-y: auto;
   }
 }
