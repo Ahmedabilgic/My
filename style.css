@@ -1823,9 +1823,28 @@ html[data-theme="light"] .btn-google {
 /* Markets, Converter & What-If Simulators */
 .markets-grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: 1.45fr 1fr;
   gap: 16px;
   align-items: start;
+}
+
+#tab-markets .data-table {
+  min-width: 0;
+}
+
+#tab-markets .data-table th,
+#tab-markets .data-table td {
+  padding: 11px 8px;
+}
+
+#tab-markets .data-table th:first-child,
+#tab-markets .data-table td:first-child {
+  padding-left: 4px;
+}
+
+#tab-markets .data-table th:last-child,
+#tab-markets .data-table td:last-child {
+  padding-right: 4px;
 }
 
 .markets-side-stack {
@@ -1945,7 +1964,7 @@ html[data-theme="light"] .btn-google {
 }
 
 .manual-rate-input {
-  width: 108px;
+  width: 92px;
   padding: 5px 8px;
   border-radius: 6px;
   border: 1px solid var(--border-strong);
