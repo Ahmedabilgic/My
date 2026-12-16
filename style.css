@@ -72,6 +72,8 @@ html, body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   background-color: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -642,6 +644,8 @@ html[data-theme="light"] .btn-google {
 .app-shell {
   position: relative;
   z-index: 1;
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   display: flex;
   flex-direction: column;
@@ -651,6 +655,8 @@ html[data-theme="light"] .btn-google {
   position: sticky;
   top: 0;
   z-index: 40;
+  width: 100%;
+  max-width: 100%;
   background: color-mix(in srgb, var(--bg) 90%, transparent);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
@@ -912,6 +918,7 @@ html[data-theme="light"] .btn-google {
 .main-container {
   max-width: 1240px;
   width: 100%;
+  min-width: 0;
   margin: 0 auto;
   padding: 24px 20px 56px;
   flex: 1;
@@ -921,6 +928,7 @@ html[data-theme="light"] .btn-google {
   display: none;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
   animation: fadeIn 0.2s ease;
 }
 
@@ -938,6 +946,7 @@ html[data-theme="light"] .btn-google {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
+  min-width: 0;
 }
 
 /* Hero Overview */
@@ -1126,6 +1135,8 @@ html[data-theme="light"] .btn-google {
 /* Section Cards */
 .section-card {
   padding: 22px 24px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .section-header {
@@ -1160,7 +1171,9 @@ html[data-theme="light"] .btn-google {
 /* Tables */
 .table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .data-table {
@@ -2269,14 +2282,20 @@ html[data-theme="light"] .btn-google {
   .hero-grid,
   .charts-grid,
   .markets-grid,
-  .simulators-grid {
-    grid-template-columns: 1fr;
+  .settings-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 680px) {
   .topbar-inner {
     padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .topbar-controls {
+    width: 100%;
+    gap: 6px;
   }
 
   .ticker-bar-wrap {
@@ -2285,11 +2304,26 @@ html[data-theme="light"] .btn-google {
   }
 
   .main-container {
-    padding: 16px 14px 48px;
+    padding: 16px 12px 48px;
   }
 
   .section-card {
-    padding: 16px;
+    padding: 15px 14px;
+  }
+
+  .data-table {
+    min-width: 540px;
+    font-size: 12.5px;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 10px 8px;
+  }
+
+  .manual-rate-input {
+    width: 86px;
+    font-size: 12px;
   }
 
   .hero-primary {
@@ -2297,12 +2331,13 @@ html[data-theme="light"] .btn-google {
   }
 
   .hero-metrics {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
   }
 
   .metric-card {
     padding: 14px;
+    min-width: 0;
   }
 
   .metric-value {
@@ -2316,11 +2351,11 @@ html[data-theme="light"] .btn-google {
   .auth-alt-actions,
   .analytics-kpi-grid,
   .sim-result-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .converter-pair {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .swap-btn {

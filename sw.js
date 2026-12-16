@@ -4,7 +4,7 @@
  * cache fallback when offline. Never intercepts Firebase Auth/Firestore or live rate APIs.
  */
 
-const CACHE_NAME = "my-pwa-shell-v1";
+const CACHE_NAME = "my-pwa-shell-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
