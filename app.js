@@ -817,31 +817,34 @@
 
     if (active.length === 0) {
       donutEl.innerHTML = `
-        <svg viewBox="0 0 180 180" width="180" height="180">
-          <circle cx="90" cy="90" r="66" fill="none" stroke="var(--bg-subtle)" stroke-width="20"></circle>
-          <text x="90" y="94" text-anchor="middle" fill="var(--text-muted)" font-size="12">Veri yok</text>
+        <svg viewBox="0 0 200 200" width="184" height="184">
+          <circle cx="100" cy="100" r="74" fill="none" stroke="var(--bg-subtle)" stroke-width="18"></circle>
+          <text x="100" y="104" text-anchor="middle" fill="var(--text-muted)" font-size="12">Veri yok</text>
         </svg>
       `;
       legendEl.innerHTML = `<div class="muted-copy">Portföyünüze varlık eklediğinizde dağılım grafiği burada oluşur.</div>`;
       return;
     }
 
-    // Group physical gold coins (Çeyrek, Yarım, Tam, Cumhuriyet, 22 Ayar) together; keep Gram Altın separate
+    // Group physical gold coins (Çeyrek, Yarım, Tam, Cumhuriyet) together; keep Gram Altın separate
     const groups = [];
     let physVal = 0;
+    let physCost = 0;
     const physNames = [];
 
     for (const item of active) {
       if (PHYSICAL_GOLD_IDS.has(item.asset.id)) {
         physVal += item.currentValue;
+        physCost += item.costBasis;
         physNames.push(item.asset.short);
       } else {
         groups.push({
           key: item.asset.id,
           label: item.asset.name,
-          sub: "",
+          sub: `${fmtQty(item.qty, item.asset.id)} ${item.asset.unit}`,
           color: item.asset.color,
           value: item.currentValue,
+          cost: item.costBasis,
         });
       }
     }
@@ -853,57 +856,122 @@
         sub: physNames.join(" · "),
         color: "#C87D32",
         value: physVal,
+        cost: physCost,
       });
     }
 
     groups.sort((a, b) => b.value - a.value);
     groups.forEach((g) => {
       g.sharePct = p.totalValueTRY > 0 ? (g.value / p.totalValueTRY) * 100 : 0;
+      g.pl = g.value - g.cost;
+      g.plPct = g.cost > 0 ? (g.pl / g.cost) * 100 : 0;
     });
 
-    const r = 66;
-    const cx = 90;
-    const cy = 90;
+    const r = 74;
+    const cx = 100;
+    const cy = 100;
     const circ = 2 * Math.PI * r;
+    const gap = groups.length > 1 ? 3.5 : 0;
     let offset = 0;
 
     const slices = groups
-      .map((g) => {
+      .map((g, idx) => {
         const frac = g.value / p.totalValueTRY;
-        const len = Math.max(2, frac * circ);
-        const seg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${g.color}" stroke-width="20" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"><title>${escapeHtml(g.label)}: %${fmtNum(g.sharePct, 1)}</title></circle>`;
-        offset += len;
+        const rawLen = frac * circ;
+        const drawLen = Math.max(3, rawLen - gap);
+        const seg = `<circle class="donut-slice" data-slice-idx="${idx}" data-chart-filter="${g.key}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${g.color}" stroke-width="18" stroke-linecap="${groups.length > 1 ? "butt" : "round"}" stroke-dasharray="${drawLen.toFixed(2)} ${(circ - drawLen).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})"><title>${escapeHtml(g.label)}: %${fmtNum(g.sharePct, 1)}</title></circle>`;
+        offset += rawLen;
         return seg;
       })
       .join("");
 
+    const defaultCenterLabel = "TOPLAM";
+    const defaultCenterValue = fmtCompactTRY(p.totalValueTRY);
+    const defaultCenterSub = `${groups.length} ${groups.length === 1 ? "varlık" : "grup"}`;
+
     donutEl.innerHTML = `
-      <svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="Varlık Dağılım Grafiği">
-        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--bg-subtle)" stroke-width="20"></circle>
+      <svg viewBox="0 0 200 200" width="184" height="184" role="img" aria-label="Varlık Dağılım Grafiği">
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--bg-subtle)" stroke-width="18"></circle>
+        <circle cx="${cx}" cy="${cy}" r="58" fill="none" stroke="var(--border)" stroke-width="1" stroke-dasharray="2 4" opacity="0.7"></circle>
         ${slices}
-        <text x="90" y="86" text-anchor="middle" fill="var(--text-muted)" font-size="11">GRUP</text>
-        <text x="90" y="106" text-anchor="middle" fill="var(--text)" font-size="20" font-weight="600" font-family="var(--font-mono)">${groups.length}</text>
+        <text id="donut-center-label" x="${cx}" y="86" text-anchor="middle" fill="var(--text-muted)" font-size="10.5" font-weight="600" letter-spacing="0.06em">${escapeHtml(defaultCenterLabel)}</text>
+        <text id="donut-center-val" class="masked-num" x="${cx}" y="108" text-anchor="middle" fill="var(--text)" font-size="17" font-weight="700" font-family="var(--font-mono)">${escapeHtml(defaultCenterValue)}</text>
+        <text id="donut-center-sub" x="${cx}" y="124" text-anchor="middle" fill="var(--text-muted)" font-size="10.5" font-family="var(--font-mono)">${escapeHtml(defaultCenterSub)}</text>
       </svg>
     `;
 
     legendEl.innerHTML = groups
-      .map(
-        (g) => `
-        <div class="legend-item ${activeChartFilter === g.key ? "active" : ""}" data-chart-filter="${g.key}" title="Grafikte ${escapeHtml(g.label)} filtresini göster">
-          <div class="legend-left">
-            <span class="asset-dot" style="background:${g.color}"></span>
-            <div class="legend-text-wrap">
-              <span class="legend-title">${escapeHtml(g.label)}</span>
-              ${g.sub ? `<span class="legend-sub">${escapeHtml(g.sub)}</span>` : ""}
+      .map((g, idx) => {
+        const plCls = g.pl > 0.01 ? "val-pos" : g.pl < -0.01 ? "val-neg" : "";
+        const plLabel = g.cost > 0 ? `${fmtPct(g.plPct)}` : "—";
+        return `
+        <div class="legend-item ${activeChartFilter === g.key ? "active" : ""}" data-chart-filter="${g.key}" data-slice-idx="${idx}" style="--item-accent:${g.color}" title="Grafikte ${escapeHtml(g.label)} filtresini göster">
+          <div class="legend-top">
+            <div class="legend-left">
+              <span class="asset-dot" style="background:${g.color}"></span>
+              <div class="legend-text-wrap">
+                <span class="legend-title">${escapeHtml(g.label)}</span>
+                ${g.sub ? `<span class="legend-sub masked-num">${escapeHtml(g.sub)}</span>` : ""}
+              </div>
+            </div>
+            <div class="legend-right masked-num">
+              <div class="legend-val-row">
+                <span class="legend-val">${fmtDisplayCurrency(g.value)}</span>
+                <span class="legend-pct-pill">%${fmtNum(g.sharePct, 1)}</span>
+              </div>
+              <span class="legend-pl ${plCls}">${plLabel}</span>
             </div>
           </div>
-          <div class="legend-right masked-num">
-            <strong>%${fmtNum(g.sharePct, 1)}</strong> · ${fmtDisplayCurrency(g.value)}
+          <div class="legend-bar-track">
+            <div class="legend-bar-fill" style="width:${Math.min(100, g.sharePct).toFixed(1)}%;background:${g.color};"></div>
           </div>
         </div>
-      `
-      )
+      `;
+      })
       .join("");
+
+    // Synchronized hover highlight between donut slices & legend cards
+    const centerLblEl = donutEl.querySelector("#donut-center-label");
+    const centerValEl = donutEl.querySelector("#donut-center-val");
+    const centerSubEl = donutEl.querySelector("#donut-center-sub");
+    const sliceEls = donutEl.querySelectorAll(".donut-slice");
+
+    const setHoverSlice = (idx) => {
+      if (idx === null || !groups[idx]) {
+        sliceEls.forEach((s) => s.classList.remove("is-hovered", "is-dimmed"));
+        centerLblEl.textContent = defaultCenterLabel;
+        centerValEl.textContent = defaultCenterValue;
+        centerSubEl.textContent = defaultCenterSub;
+        return;
+      }
+      const g = groups[idx];
+      sliceEls.forEach((s, i) => {
+        s.classList.toggle("is-hovered", i === idx);
+        s.classList.toggle("is-dimmed", groups.length > 1 && i !== idx);
+      });
+      centerLblEl.textContent = g.label.length > 14 ? g.label.slice(0, 13) + "…" : g.label;
+      centerValEl.textContent = `%${fmtNum(g.sharePct, 1)}`;
+      centerSubEl.textContent = fmtCompactTRY(g.value);
+    };
+
+    sliceEls.forEach((s) => {
+      const idx = Number(s.dataset.sliceIdx);
+      s.addEventListener("pointerenter", () => setHoverSlice(idx));
+      s.addEventListener("pointerleave", () => setHoverSlice(null));
+      s.addEventListener("click", () => {
+        const key = s.dataset.chartFilter;
+        activeChartFilter = activeChartFilter === key ? "ALL" : key;
+        const portfolio = computePortfolio();
+        renderDonutChart(portfolio);
+        renderGrowthChart(portfolio);
+      });
+    });
+
+    legendEl.querySelectorAll(".legend-item").forEach((el) => {
+      const idx = Number(el.dataset.sliceIdx);
+      el.addEventListener("pointerenter", () => setHoverSlice(idx));
+      el.addEventListener("pointerleave", () => setHoverSlice(null));
+    });
   }
 
   function getChartFilterDefs(txs) {
@@ -978,10 +1046,56 @@
     return inWindow;
   }
 
+  function niceCeiling(rawMax) {
+    if (!(rawMax > 0)) return 100;
+    const exp = Math.pow(10, Math.floor(Math.log10(rawMax)));
+    const frac = rawMax / exp;
+    let nice;
+    if (frac <= 1.2) nice = 1.2;
+    else if (frac <= 1.5) nice = 1.5;
+    else if (frac <= 2) nice = 2;
+    else if (frac <= 3) nice = 3;
+    else if (frac <= 4) nice = 4;
+    else if (frac <= 5) nice = 5;
+    else if (frac <= 6) nice = 6;
+    else if (frac <= 8) nice = 8;
+    else nice = 10;
+    return nice * exp;
+  }
+
+  function buildSmoothPath(coords) {
+    if (coords.length === 0) return "";
+    if (coords.length === 1) return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
+    if (coords.length === 2) {
+      return `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)} L${coords[1].x.toFixed(1)},${coords[1].y.toFixed(1)}`;
+    }
+    // Monotone-friendly cubic Bezier (clamped tangents so curve never overshoots)
+    let d = `M${coords[0].x.toFixed(1)},${coords[0].y.toFixed(1)}`;
+    for (let i = 0; i < coords.length - 1; i++) {
+      const p0 = coords[Math.max(0, i - 1)];
+      const p1 = coords[i];
+      const p2 = coords[i + 1];
+      const p3 = coords[Math.min(coords.length - 1, i + 2)];
+      const dx = p2.x - p1.x;
+      const tension = 0.22;
+      const cp1x = p1.x + dx * 0.35;
+      const cp2x = p2.x - dx * 0.35;
+      let cp1y = p1.y + (p2.y - p0.y) * tension;
+      let cp2y = p2.y - (p3.y - p1.y) * tension;
+      const minY = Math.min(p1.y, p2.y);
+      const maxY = Math.max(p1.y, p2.y);
+      cp1y = Math.max(minY, Math.min(maxY, cp1y));
+      cp2y = Math.max(minY, Math.min(maxY, cp2y));
+      d += ` C${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+    }
+    return d;
+  }
+
   function renderGrowthChart(p) {
     const box = $("growth-chart");
     const filtersEl = $("growth-chart-filters");
     const metaEl = $("growth-chart-meta");
+    const stripEl = $("growth-summary-strip");
     const dotEl = $("growth-legend-dot");
 
     const allTxs = [...(vault.transactions || [])].sort((a, b) => {
@@ -1028,15 +1142,43 @@
     const filteredValTRY = filteredRows.reduce((s, r) => s + r.currentValue, 0);
     const filteredCostTRY = filteredRows.reduce((s, r) => s + r.costBasis, 0);
 
-    if (metaEl) {
+    const renderSummaryStrip = (valTRY, costTRY, dateLabel = "") => {
+      if (!stripEl) return;
       if (filteredTxs.length === 0) {
-        metaEl.textContent = "Zaman içi toplam maliyet ve kasa değeri seyri";
-      } else {
-        const pl = filteredValTRY - filteredCostTRY;
-        const pct = filteredCostTRY > 0 ? (pl / filteredCostTRY) * 100 : 0;
-        metaEl.textContent = `${currentDef.label}: ${fmtDisplayCurrency(filteredValTRY)} · Maliyet: ${fmtDisplayCurrency(filteredCostTRY)} (${fmtPct(pct)})`;
+        stripEl.classList.add("hidden");
+        return;
       }
+      const pl = valTRY - costTRY;
+      const pct = costTRY > 0 ? (pl / costTRY) * 100 : 0;
+      const plCls = pl > 0.01 ? "pos" : pl < -0.01 ? "neg" : "";
+      const plTextCls = pl > 0.01 ? "val-pos" : pl < -0.01 ? "val-neg" : "";
+      stripEl.classList.remove("hidden");
+      stripEl.innerHTML = `
+        <div class="growth-stat">
+          <span class="growth-stat-label">${dateLabel ? escapeHtml(dateLabel) + " · Değer" : "Güncel Değer"}</span>
+          <span class="growth-stat-val masked-num">${escapeHtml(fmtDisplayCurrency(valTRY))}</span>
+        </div>
+        <div class="growth-stat">
+          <span class="growth-stat-label">Toplam Maliyet</span>
+          <span class="growth-stat-val masked-num">${escapeHtml(fmtDisplayCurrency(costTRY))}</span>
+        </div>
+        <div class="growth-stat">
+          <span class="growth-stat-label">Net Kâr / Zarar</span>
+          <div class="growth-stat-val-row masked-num">
+            <span class="growth-stat-val ${plTextCls}">${escapeHtml(fmtDisplayCurrency(pl, true))}</span>
+            <span class="growth-stat-pill ${plCls}">${escapeHtml(fmtPct(pct))}</span>
+          </div>
+        </div>
+      `;
+    };
+
+    if (metaEl) {
+      metaEl.textContent =
+        filteredTxs.length > 0
+          ? `${currentDef.label} · ${filteredTxs.length} işlem üzerinden maliyet ve değer seyri`
+          : "Zaman içi toplam maliyet ve değer seyri";
     }
+    renderSummaryStrip(filteredValTRY, filteredCostTRY);
 
     // Build timeline points for selected filter
     const pointsMap = new Map();
@@ -1095,57 +1237,92 @@
       points.unshift({ ...points[0], date: points[0].date });
     }
 
-    const W = 560;
-    const H = 210;
-    const padL = 12;
-    const padR = 12;
-    const padT = 22;
-    const padB = 26;
+    const W = 600;
+    const H = 228;
+    const padL = 56;
+    const padR = 16;
+    const padT = 16;
+    const padB = 30;
     const innerW = W - padL - padR;
     const innerH = H - padT - padB;
 
-    const maxVal =
-      Math.max(1, ...points.map((pt) => Math.max(pt.valueTRY || 0, pt.costTRY || 0))) * 1.12;
+    const rawMax = Math.max(1, ...points.map((pt) => Math.max(pt.valueTRY || 0, pt.costTRY || 0)));
+    const maxVal = niceCeiling(rawMax * 1.08);
 
     const xFor = (i) => padL + (i / Math.max(1, points.length - 1)) * innerW;
     const yFor = (v) => padT + innerH - (Math.max(0, v) / maxVal) * innerH;
 
-    const valPath = points
-      .map((pt, i) => `${i === 0 ? "M" : "L"}${xFor(i).toFixed(1)},${yFor(pt.valueTRY).toFixed(1)}`)
-      .join(" ");
-    const costPath = points
-      .map((pt, i) => `${i === 0 ? "M" : "L"}${xFor(i).toFixed(1)},${yFor(pt.costTRY).toFixed(1)}`)
-      .join(" ");
+    const valCoords = points.map((pt, i) => ({ x: xFor(i), y: yFor(pt.valueTRY) }));
+    const costCoords = points.map((pt, i) => ({ x: xFor(i), y: yFor(pt.costTRY) }));
 
-    const areaPath = `${valPath} L${xFor(points.length - 1).toFixed(1)},${(padT + innerH).toFixed(1)} L${xFor(0).toFixed(1)},${(padT + innerH).toFixed(1)} Z`;
+    const valPath = buildSmoothPath(valCoords);
+    const costPath = buildSmoothPath(costCoords);
+    const areaPath = `${valPath} L${valCoords[valCoords.length - 1].x.toFixed(1)},${(padT + innerH).toFixed(1)} L${valCoords[0].x.toFixed(1)},${(padT + innerH).toFixed(1)} Z`;
 
-    const firstDate = points[0].date;
-    const lastDate = points[points.length - 1].date;
     const lastPt = points[points.length - 1];
+    const lastCoord = valCoords[valCoords.length - 1];
     const strokeCol = currentDef.color;
     const gradId = `chartGrad_${activeChartFilter}`;
 
+    // Clean 4-level Y-axis gridlines (0, 1/3, 2/3, max)
+    const yTicks = [0, 1 / 3, 2 / 3, 1].map((frac) => {
+      const val = maxVal * frac;
+      const y = yFor(val);
+      return `
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" ${frac > 0 ? 'stroke-dasharray="3 4"' : ""} stroke-width="1" />
+        <text x="${padL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="var(--text-muted)" font-size="10" font-family="var(--font-mono)">${escapeHtml(fmtCompactTRY(val))}</text>
+      `;
+    }).join("");
+
+    // Evenly spaced readable Turkish X-axis date ticks (up to 4)
+    const tickCount = Math.min(4, points.length);
+    const xTickIndices = [];
+    for (let t = 0; t < tickCount; t++) {
+      const idx = Math.round((t / Math.max(1, tickCount - 1)) * (points.length - 1));
+      if (!xTickIndices.includes(idx)) xTickIndices.push(idx);
+    }
+    const fmtAxisDate = (iso) => {
+      if (!iso || iso.length < 10) return iso || "";
+      const [, m, d] = iso.split("-");
+      return `${Number(d)} ${TR_MONTHS_SHORT[Number(m) - 1] || m}`;
+    };
+    const xTicksHtml = xTickIndices
+      .map((idx, pos) => {
+        const anchor = pos === 0 ? "start" : pos === xTickIndices.length - 1 ? "end" : "middle";
+        return `<text x="${xFor(idx).toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" fill="var(--text-muted)" font-size="10.5" font-family="var(--font-mono)">${escapeHtml(fmtAxisDate(points[idx].date))}</text>`;
+      })
+      .join("");
+
+    // Subtle milestone dots for transaction points
+    const milestoneDots =
+      points.length <= 24
+        ? valCoords
+            .slice(0, -1)
+            .map(
+              (c) =>
+                `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="2.6" fill="var(--bg-elevated)" stroke="${strokeCol}" stroke-width="1.6" opacity="0.85" />`
+            )
+            .join("")
+        : "";
+
     box.innerHTML = `
-      <svg class="growth-svg" viewBox="0 0 ${W} ${H}" width="100%" height="210" preserveAspectRatio="none" role="img" aria-label="${escapeHtml(currentDef.label)} Birikim Gelişim Grafiği">
+      <svg class="growth-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${escapeHtml(currentDef.label)} Birikim Gelişim Grafiği">
         <defs>
           <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${strokeCol}" stop-opacity="0.26" />
+            <stop offset="0%" stop-color="${strokeCol}" stop-opacity="0.28" />
             <stop offset="100%" stop-color="${strokeCol}" stop-opacity="0.01" />
           </linearGradient>
         </defs>
-        <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border)" stroke-dasharray="2 5" stroke-width="1" />
-        <line x1="${padL}" y1="${padT + innerH * 0.5}" x2="${W - padR}" y2="${padT + innerH * 0.5}" stroke="var(--border)" stroke-dasharray="3 4" stroke-width="1" />
-        <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="var(--border)" stroke-width="1" />
-        <text x="${padL}" y="${padT - 5}" fill="var(--text-muted)" font-size="10.5" font-family="var(--font-mono)">${escapeHtml(fmtCompactTRY(maxVal))}</text>
-        <text x="${padL}" y="${padT + innerH * 0.5 - 4}" fill="var(--text-muted)" font-size="10.5" font-family="var(--font-mono)">${escapeHtml(fmtCompactTRY(maxVal * 0.5))}</text>
+        ${yTicks}
         <path d="${areaPath}" fill="url(#${gradId})" />
-        <path d="${costPath}" fill="none" stroke="var(--text-muted)" stroke-width="1.8" stroke-dasharray="5 4" />
-        <path d="${valPath}" fill="none" stroke="${strokeCol}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" />
-        <line id="growth-crosshair" x1="0" y1="${padT}" x2="0" y2="${padT + innerH}" stroke="var(--text-muted)" stroke-dasharray="3 3" stroke-width="1.2" opacity="0" />
-        <circle id="growth-hover-cost" cx="0" cy="0" r="3.5" fill="var(--text-muted)" opacity="0" />
-        <circle id="growth-hover-dot" cx="${xFor(points.length - 1).toFixed(1)}" cy="${yFor(lastPt.valueTRY).toFixed(1)}" r="4.5" fill="${strokeCol}" stroke="var(--bg-elevated)" stroke-width="1.5" />
-        <text x="${padL}" y="${H - 5}" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(firstDate)}</text>
-        <text x="${W - padR}" y="${H - 5}" text-anchor="end" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${escapeHtml(lastDate)}</text>
+        <path d="${costPath}" fill="none" stroke="var(--text-muted)" stroke-width="1.7" stroke-dasharray="5 4" opacity="0.8" />
+        <path d="${valPath}" fill="none" stroke="${strokeCol}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+        ${milestoneDots}
+        <line id="growth-crosshair" x1="0" y1="${padT}" x2="0" y2="${padT + innerH}" stroke="${strokeCol}" stroke-dasharray="3 3" stroke-width="1.2" opacity="0" />
+        <circle id="growth-hover-cost" cx="0" cy="0" r="4" fill="var(--bg-elevated)" stroke="var(--text-muted)" stroke-width="2" opacity="0" />
+        <circle id="growth-hover-halo" cx="${lastCoord.x.toFixed(1)}" cy="${lastCoord.y.toFixed(1)}" r="9" fill="${strokeCol}" opacity="0.18" />
+        <circle id="growth-hover-dot" cx="${lastCoord.x.toFixed(1)}" cy="${lastCoord.y.toFixed(1)}" r="4.5" fill="${strokeCol}" stroke="var(--bg-elevated)" stroke-width="2" />
+        ${xTicksHtml}
       </svg>
       <div id="growth-tooltip" class="chart-tooltip hidden"></div>
     `;
@@ -1155,12 +1332,14 @@
     const tooltip = box.querySelector("#growth-tooltip");
     const crosshair = box.querySelector("#growth-crosshair");
     const hoverDot = box.querySelector("#growth-hover-dot");
+    const hoverHalo = box.querySelector("#growth-hover-halo");
     const hoverCost = box.querySelector("#growth-hover-cost");
 
     const showPointAtClientX = (clientX) => {
       const rect = svg.getBoundingClientRect();
       if (!rect.width) return;
-      const rel = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const svgX = ((clientX - rect.left) / rect.width) * W;
+      const rel = Math.max(0, Math.min(1, (svgX - padL) / innerW));
       const idx = Math.round(rel * (points.length - 1));
       const pt = points[idx];
       if (!pt) return;
@@ -1175,15 +1354,21 @@
 
       hoverDot.setAttribute("cx", cx.toFixed(1));
       hoverDot.setAttribute("cy", cyVal.toFixed(1));
-      hoverDot.setAttribute("r", "5.5");
+      hoverDot.setAttribute("r", "5");
+
+      hoverHalo.setAttribute("cx", cx.toFixed(1));
+      hoverHalo.setAttribute("cy", cyVal.toFixed(1));
+      hoverHalo.setAttribute("r", "10");
 
       hoverCost.setAttribute("cx", cx.toFixed(1));
       hoverCost.setAttribute("cy", cyCost.toFixed(1));
-      hoverCost.setAttribute("opacity", "0.9");
+      hoverCost.setAttribute("opacity", "1");
+
+      renderSummaryStrip(pt.valueTRY, pt.costTRY, fmtShortDateTR(pt.date));
 
       const pl = (pt.valueTRY || 0) - (pt.costTRY || 0);
       const pct = pt.costTRY > 0 ? (pl / pt.costTRY) * 100 : 0;
-      const plCls = pl > 0 ? "val-pos" : pl < 0 ? "val-neg" : "";
+      const plCls = pl > 0.01 ? "val-pos" : pl < -0.01 ? "val-neg" : "";
 
       tooltip.innerHTML = `
         <div class="chart-tooltip-date">${escapeHtml(fmtShortDateTR(pt.date))}</div>
@@ -1193,8 +1378,8 @@
       `;
       tooltip.classList.remove("hidden");
 
-      const tipW = tooltip.offsetWidth || 180;
-      const px = rel * rect.width;
+      const tipW = tooltip.offsetWidth || 184;
+      const px = (cx / W) * rect.width;
       const leftPx = px + 14 + tipW > rect.width ? Math.max(4, px - tipW - 14) : px + 14;
       tooltip.style.left = `${leftPx.toFixed(0)}px`;
     };
@@ -1202,10 +1387,14 @@
     const resetHover = () => {
       crosshair.setAttribute("opacity", "0");
       hoverCost.setAttribute("opacity", "0");
-      hoverDot.setAttribute("cx", xFor(points.length - 1).toFixed(1));
-      hoverDot.setAttribute("cy", yFor(lastPt.valueTRY).toFixed(1));
+      hoverDot.setAttribute("cx", lastCoord.x.toFixed(1));
+      hoverDot.setAttribute("cy", lastCoord.y.toFixed(1));
       hoverDot.setAttribute("r", "4.5");
+      hoverHalo.setAttribute("cx", lastCoord.x.toFixed(1));
+      hoverHalo.setAttribute("cy", lastCoord.y.toFixed(1));
+      hoverHalo.setAttribute("r", "9");
       tooltip.classList.add("hidden");
+      renderSummaryStrip(filteredValTRY, filteredCostTRY);
     };
 
     svg.addEventListener("pointermove", (e) => showPointAtClientX(e.clientX));
@@ -2262,17 +2451,30 @@
     $("lock-vault-btn").addEventListener("click", () => lockVault("Çıkış yapıldı."));
     $("settings-logout-btn").addEventListener("click", () => lockVault("Çıkış yapıldı."));
 
-    // Navigation Tabs
+    // Navigation Tabs & Brand Home Click
+    const switchTab = (target) => {
+      document.querySelectorAll(".nav-tab").forEach((t) =>
+        t.classList.toggle("active", t.dataset.tab === target)
+      );
+      document.querySelectorAll(".tab-panel").forEach((panel) =>
+        panel.classList.toggle("active", panel.id === `tab-${target}`)
+      );
+    };
+
     document.querySelectorAll(".nav-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const target = tab.dataset.tab;
-        document.querySelectorAll(".nav-tab").forEach((t) =>
-          t.classList.toggle("active", t === tab)
-        );
-        document.querySelectorAll(".tab-panel").forEach((panel) =>
-          panel.classList.toggle("active", panel.id === `tab-${target}`)
-        );
-      });
+      tab.addEventListener("click", () => switchTab(tab.dataset.tab));
+    });
+
+    const goHome = () => {
+      switchTab("overview");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+    $("brand-home-btn").addEventListener("click", goHome);
+    $("brand-home-btn").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        goHome();
+      }
     });
 
     // Open Transaction Modal triggers
