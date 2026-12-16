@@ -1655,17 +1655,16 @@ html[data-theme="light"] .btn-google {
 /* Markets, Converter & What-If Simulators */
 .markets-grid {
   display: grid;
-  grid-template-columns: 1.45fr 1fr;
+  grid-template-columns: 1.35fr 1fr;
   gap: 16px;
   align-items: start;
 }
 
-.simulators-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+.markets-side-stack {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
-  align-items: start;
-  margin-top: 16px;
+  min-width: 0;
 }
 
 .sim-form {
