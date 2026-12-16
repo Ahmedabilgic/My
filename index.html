@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=20261216d" />
+  <link rel="stylesheet" href="./style.css?v=20261216e" />
 </head>
 <body>
 
@@ -624,8 +624,18 @@
 
         <div class="field-row">
           <div class="field">
-            <label for="tx-asset">Varlık</label>
-            <select id="tx-asset" required></select>
+            <label for="tx-asset-trigger">Varlık</label>
+            <input type="hidden" id="tx-asset" value="GRA" />
+            <div class="asset-picker" id="tx-asset-picker">
+              <button type="button" id="tx-asset-trigger" class="asset-picker-trigger" aria-haspopup="listbox" aria-expanded="false">
+                <span class="asset-picker-selected">
+                  <span class="asset-dot" id="tx-asset-dot" style="background:#E0B83C"></span>
+                  <span id="tx-asset-label">Gram Altın (gr)</span>
+                </span>
+                <span class="asset-picker-chevron" aria-hidden="true">▾</span>
+              </button>
+              <div id="tx-asset-menu" class="asset-picker-menu hidden" role="listbox" aria-label="Varlık seçimi"></div>
+            </div>
           </div>
           <div class="field">
             <label for="tx-date">Tarih</label>
@@ -769,9 +779,9 @@
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="./crypto.js?v=20261216d"></script>
-  <script src="./rates.js?v=20261216d"></script>
-  <script src="./importer.js?v=20261216d"></script>
-  <script src="./app.js?v=20261216d"></script>
+  <script src="./crypto.js?v=20261216e"></script>
+  <script src="./rates.js?v=20261216e"></script>
+  <script src="./importer.js?v=20261216e"></script>
+  <script src="./app.js?v=20261216e"></script>
 </body>
 </html>

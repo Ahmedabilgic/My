@@ -1199,17 +1199,49 @@
       .join("");
   }
 
+  function setTxAsset(assetId) {
+    const asset = RateEngine.ASSET_MAP[assetId] || RateEngine.ASSETS[0];
+    $("tx-asset").value = asset.id;
+    $("tx-asset-dot").style.background = asset.color;
+    $("tx-asset-label").textContent = `${asset.name} (${asset.unit})`;
+    $("tx-asset-picker").style.setProperty("--picker-accent", asset.color);
+
+    document.querySelectorAll(".asset-picker-option").forEach((opt) => {
+      const sel = opt.dataset.assetOpt === asset.id;
+      opt.classList.toggle("selected", sel);
+      opt.setAttribute("aria-selected", sel ? "true" : "false");
+    });
+  }
+
+  function closeAssetMenu() {
+    $("tx-asset-menu").classList.add("hidden");
+    $("tx-asset-picker").classList.remove("open");
+    $("tx-asset-trigger").setAttribute("aria-expanded", "false");
+  }
+
   function populateAssetSelects() {
     const optionsHtml = RateEngine.ASSETS.map(
       (a) => `<option value="${a.id}">${escapeHtml(a.name)} (${escapeHtml(a.unit)})</option>`
     ).join("");
 
-    $("tx-asset").innerHTML = optionsHtml;
+    $("tx-asset-menu").innerHTML = RateEngine.ASSETS.map(
+      (a) => `
+      <button type="button" class="asset-picker-option" data-asset-opt="${a.id}" role="option" aria-selected="false">
+        <span class="asset-picker-opt-left">
+          <span class="asset-dot" style="background:${a.color}"></span>
+          <span>${escapeHtml(a.name)}</span>
+        </span>
+        <span class="asset-picker-opt-unit">${escapeHtml(a.unit)}</span>
+      </button>
+    `
+    ).join("");
+
     $("tx-filter-asset").innerHTML = `<option value="ALL">Tüm Varlıklar</option>` + optionsHtml;
     $("conv-from").innerHTML = optionsHtml;
     $("conv-to").innerHTML = optionsHtml;
     $("import-default-asset").innerHTML = optionsHtml;
 
+    setTxAsset("GRA");
     $("conv-from").value = "GRA";
     $("conv-to").value = "TRY";
     $("import-default-asset").value = "GRA";
@@ -1254,13 +1286,14 @@
   function openTxModal({ editId = "", defaultAsset = "GRA", defaultType = "buy" } = {}) {
     $("tx-form-error").classList.add("hidden");
     $("tx-edit-id").value = editId;
+    closeAssetMenu();
 
     if (editId) {
       const tx = (vault.transactions || []).find((t) => t.id === editId);
       if (!tx) return;
       $("tx-modal-title").textContent = "İşlemi Düzenle";
       setTxType(tx.type);
-      $("tx-asset").value = tx.asset;
+      setTxAsset(tx.asset);
       $("tx-date").value = tx.date;
       $("tx-qty").value = tx.qty;
       $("tx-price").value = tx.unitPrice;
@@ -1270,7 +1303,7 @@
     } else {
       $("tx-modal-title").textContent = "Yeni Alım / Satım Ekle";
       setTxType(defaultType);
-      $("tx-asset").value = defaultAsset;
+      setTxAsset(defaultAsset);
       $("tx-date").value = todayISO();
       $("tx-qty").value = "";
       const live = getPrice(defaultAsset);
@@ -1286,6 +1319,7 @@
   }
 
   function closeTxModal() {
+    closeAssetMenu();
     $("tx-modal").classList.add("hidden");
   }
 
@@ -1722,12 +1756,32 @@
       btn.addEventListener("click", () => setTxType(btn.dataset.txType));
     });
 
-    $("tx-asset").addEventListener("change", () => {
+    $("tx-asset-trigger").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = $("tx-asset-menu");
+      const opening = menu.classList.contains("hidden");
+      menu.classList.toggle("hidden", !opening);
+      $("tx-asset-picker").classList.toggle("open", opening);
+      $("tx-asset-trigger").setAttribute("aria-expanded", opening ? "true" : "false");
+    });
+
+    $("tx-asset-menu").addEventListener("click", (e) => {
+      const opt = e.target.closest("[data-asset-opt]");
+      if (!opt) return;
+      const assetId = opt.dataset.assetOpt;
+      setTxAsset(assetId);
+      closeAssetMenu();
       if (!$("tx-edit-id").value) {
-        const live = getPrice($("tx-asset").value);
+        const live = getPrice(assetId);
         if (live > 0) $("tx-price").value = Number(live.toFixed(2));
       }
       updateTxPreview();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#tx-asset-picker")) {
+        closeAssetMenu();
+      }
     });
 
     $("tx-fill-live-btn").addEventListener("click", () => {
