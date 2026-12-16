@@ -10,12 +10,29 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./style.css?v=20261216j" />
+  <script>try{var t=localStorage.getItem("birikim_kasasi_theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
+  <link rel="stylesheet" href="./style.css?v=20261216k" />
 </head>
 <body>
 
+  <!-- ==================== BOOT SPLASH (PREVENTS LOGIN FLASH ON REFRESH) ==================== -->
+  <section id="boot-screen" class="boot-screen" aria-label="Yükleniyor">
+    <div class="boot-inner">
+      <div class="vault-emblem boot-emblem" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="44" height="44" fill="none">
+          <circle cx="32" cy="32" r="24" stroke="currentColor" stroke-width="2" opacity="0.28"/>
+          <circle cx="32" cy="32" r="16" stroke="currentColor" stroke-width="2.2"/>
+          <circle cx="32" cy="32" r="4.5" fill="currentColor"/>
+          <path d="M32 16v5M32 43v5M16 32h5M43 32h5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="boot-title">My</div>
+      <div class="boot-label">Yükleniyor…</div>
+    </div>
+  </section>
+
   <!-- ==================== LOGIN & REGISTER SCREEN (GOOGLE + EMAIL) ==================== -->
-  <section id="auth-screen" class="auth-screen" aria-label="Giriş">
+  <section id="auth-screen" class="auth-screen hidden" aria-label="Giriş">
     <div class="auth-shell">
       <div class="auth-card">
         <div class="vault-emblem" aria-hidden="true">
@@ -771,10 +788,10 @@
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore-compat.js"></script>
 
-  <script src="./crypto.js?v=20261216j"></script>
-  <script src="./cloud.js?v=20261216j"></script>
-  <script src="./rates.js?v=20261216j"></script>
-  <script src="./importer.js?v=20261216j"></script>
-  <script src="./app.js?v=20261216j"></script>
+  <script src="./crypto.js?v=20261216k"></script>
+  <script src="./cloud.js?v=20261216k"></script>
+  <script src="./rates.js?v=20261216k"></script>
+  <script src="./importer.js?v=20261216k"></script>
+  <script src="./app.js?v=20261216k"></script>
 </body>
 </html>

@@ -430,8 +430,58 @@ html[data-theme="light"] .btn-google {
 }
 
 /* ==========================================================================
-   Lock / Setup Screen
+   Boot Splash & Lock / Setup Screen
    ========================================================================== */
+
+.boot-screen {
+  position: relative;
+  z-index: 1;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(640px 380px at 50% 0%, var(--gold-soft), transparent 72%),
+    var(--bg);
+}
+
+.boot-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.boot-emblem {
+  margin-bottom: 14px;
+  animation: bootPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes bootPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.25);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 12px rgba(212, 175, 55, 0);
+  }
+}
+
+.boot-title {
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.boot-label {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
 
 .auth-screen {
   position: relative;

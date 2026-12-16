@@ -515,6 +515,7 @@
     $("tx-tbody").innerHTML = "";
     $("total-wealth-value").textContent = "—";
 
+    $("boot-screen").classList.add("hidden");
     $("app-shell").classList.add("hidden");
     $("auth-screen").classList.remove("hidden");
     $("login-password").value = "";
@@ -529,6 +530,7 @@
   }
 
   async function enterUnlockedApp() {
+    $("boot-screen").classList.add("hidden");
     $("auth-screen").classList.add("hidden");
     $("app-shell").classList.remove("hidden");
 
@@ -2203,8 +2205,13 @@
       const activeUser = await CloudVault.checkRedirectOrSession();
       if (activeUser) {
         await finishCloudLogin(activeUser, null);
+      } else {
+        $("boot-screen").classList.add("hidden");
+        $("auth-screen").classList.remove("hidden");
       }
     } catch (err) {
+      $("boot-screen").classList.add("hidden");
+      $("auth-screen").classList.remove("hidden");
       const errEl = $("login-error");
       errEl.textContent = err.message || "Giriş tamamlanamadı.";
       errEl.classList.remove("hidden");
